@@ -224,6 +224,36 @@ class TypstBundleTest {
     }
 
     @Test
+    fun downloadsCompleteFontsWithSmallCapsAndEveryWeight() {
+        // EB Garamond comes as variable fonts, with small capitals, which the files Google Fonts
+        // serves to web pages lack.
+        val cache = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "test-google-fonts-full")
+        cache.deleteRecursively()
+        val fonts = try {
+            GoogleFonts(cache).fetch("EB Garamond")
+        } catch (e: IOException) {
+            assumeTrue("Google Fonts unreachable: ${e.message}", false)
+            return
+        }
+        assertEquals("the upright and the italic variable font", 2, fonts.size)
+        fun svg(body: String): String {
+            val main = "main.typ" to "#set text(font: \"EB Garamond\", fallback: false)\n$body".toByteArray()
+            return TypstBundle.open(TypzContents("main.typ", mapOf(main)), fonts = fonts).use { bundle ->
+                val document = bundle.compile(WIDTH, HEIGHT)
+                assertEquals("", document.warnings)
+                document.pages.single().svg
+            }
+        }
+        val plain = svg("Marley")
+        // Small caps are other glyphs; without them in the font, Typst would draw the same ones.
+        assertNotEquals(plain, svg("#smallcaps[Marley]"))
+        // Bold and italic come from the variable fonts.
+        assertNotEquals(plain, svg("#strong[Marley]"))
+        assertNotEquals(plain, svg("#emph[Marley]"))
+        cache.deleteRecursively()
+    }
+
+    @Test
     fun keepsCoverImage() {
         val files = mapOf("main.typ" to "= Hello".toByteArray(), "c.png" to byteArrayOf(1, 2))
         TypstBundle.open(TypzContents("main.typ", files, "c.png")).use { assertEquals(2, it.coverImage?.size) }

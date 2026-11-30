@@ -818,7 +818,10 @@ private fun openBundle(context: Context, uri: Uri): TypstBundle {
     val contents = stream.use { TypzArchive.read(it) }
     // Packages and fonts are re-downloadable, so the cache directory (which Android may clear) suits them.
     val packageCache = File(context.cacheDir, "typst-packages")
-    return TypstBundle.open(contents, packageCache, requiredFonts(contents, GoogleFonts(File(context.cacheDir, "google-fonts"))))
+    // Fonts once came cut down, without small caps; they're fetched anew, complete, into another folder.
+    File(context.cacheDir, "google-fonts").deleteRecursively()
+    val fonts = GoogleFonts(File(context.cacheDir, "google-fonts-full"))
+    return TypstBundle.open(contents, packageCache, requiredFonts(contents, fonts))
 }
 
 /**
