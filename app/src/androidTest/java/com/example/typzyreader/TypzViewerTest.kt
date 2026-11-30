@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -238,6 +240,56 @@ class TypzViewerTest {
             val state = compose.onNodeWithContentDescription("Typst document").fetchSemanticsNode()
                 .config[SemanticsProperties.StateDescription]
             state.startsWith(portraitWidth) && state.endsWith("; reading Chapter 3")
+        }
+    }
+
+    /** The page and page count the bottom bar shows, e.g. 3 to 12 for "Page 3 of 12". */
+    private fun shownPage(): Pair<Int, Int>? {
+        val texts = compose.onAllNodesWithText("Page ", substring = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+        val match = texts.firstNotNullOfOrNull { Regex("""^Page (\d+) of (\d+)$""").find(it) } ?: return null
+        return match.groupValues[1].toInt() to match.groupValues[2].toInt()
+    }
+
+    @Test
+    fun keepsTheReadersPlaceInAChapterWhenTheTextSizeChanges() {
+        // Paged halfway into a long book, as a reader would (not by jumping to a chapter), the
+        // reader stays about halfway through it at a smaller and a larger text size.
+        val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(1500)" }
+        val uri = Uri.fromFile(writeTypz(mainTyp = BASE_FONT_SIZE_SETUP + "\n" + chapters))
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading Chapter 1")
+        showBars()
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage() != null }
+        val pageCount = shownPage()!!.second
+        val page = pageCount * 5 / 8 // well into Chapter 3
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it((page - 1).toFloat())
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage()?.first == page }
+        waitForDocument("; reading Chapter 3")
+        val state = compose.onNodeWithContentDescription("Typst document").fetchSemanticsNode()
+            .config[SemanticsProperties.StateDescription]
+        val before = page.toFloat() / pageCount
+
+        for (textSize in listOf(1f, 8f)) {
+            showBars()
+            compose.onNodeWithContentDescription("Menu").performClick()
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(textSize) }
+            compose.onNodeWithText("Close").performClick()
+            // Recompiled, on another number of pages.
+            compose.waitUntil(timeoutMillis = 30_000) {
+                val shown = shownPage()
+                shown != null && shown.second != pageCount &&
+                    compose.onAllNodesWithContentDescription("Laying out document").fetchSemanticsNodes().isEmpty()
+            }
+            waitForDocument("; reading Chapter 3")
+            val (newPage, newCount) = shownPage()!!
+            val after = newPage.toFloat() / newCount
+            assertTrue("$state: page $page of $pageCount became $newPage of $newCount", abs(after - before) < 0.05f)
         }
     }
 
