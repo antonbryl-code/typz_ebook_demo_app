@@ -4,13 +4,13 @@ import kotlin.math.roundToInt
 
 /** How a book's pages are shown. */
 enum class PageMode {
-    /** A book, a page filling the view at a time, turned by swiping sideways. */
+    /** One page at a time, as tall as the view, turned by swiping sideways. */
     SINGLE,
 
-    /** A book with pages as wide as the view and √2 times as tall, scrolled vertically with gaps. */
+    /** Pages one below the other with gaps between them, scrolled vertically like a PDF. */
     SCROLLED,
 
-    /** A book, two pages side by side filling the view, turned by swiping sideways. */
+    /** Two pages side by side, as tall as the view, turned by swiping sideways. */
     SPREAD;
 
     /** Whether pages are turned by swiping sideways, a screen at a time. */
@@ -21,36 +21,51 @@ enum class PageMode {
  * How documents are laid out for the view: the page width and height in Typst points offered to
  * documents (see [TypstBundle.compile]), how many of those points one CSS px shows (see
  * [DocumentHtml]), how the pages are shown, and the reader's [options] they're compiled with.
+ * Pages can be narrower than the view; [viewWidthDp] and [viewHeightDp] are the size of the view
+ * it was made for.
  */
 data class ViewLayout(
     val widthPt: Float,
     val ptPerCssPx: Float,
     val heightPt: Float,
     val mode: PageMode,
+    val viewWidthDp: Int,
+    val viewHeightDp: Int,
     val options: ReadingOptions = ReadingOptions(),
 ) {
     /** Whether documents are told they're shown two pages at a time (`ebook-layout`). */
     val twoPage: Boolean get() = mode == PageMode.SPREAD
 }
 
-/** Geometry offered to documents, derived from the document view's size and the screen. */
+/**
+ * Geometry offered to documents, derived from the document view's size and the screen, as the
+ * format specification's guidelines for a simple reading system suggest.
+ */
 object ViewGeometry {
-    /** Below this width-to-height ratio, a book shows one page filling the view. */
-    const val SINGLE_PAGE_MAX_ASPECT = 0.8f
+    /** Below this width-to-height ratio, a book shows one page at a time. */
+    const val SINGLE_PAGE_MAX_ASPECT = 0.9f
 
-    /** Up to this view height, in centimeters, a wide view scrolls a book's pages instead of showing spreads. */
-    const val SCROLLED_MAX_HEIGHT_CM = 9f
+    /** From this view height, in centimeters, a wide view shows two-page spreads; below it, scrolled pages. */
+    const val SPREAD_MIN_HEIGHT_CM = 12.5f
 
-    /** The height-to-width ratio of a book's pages when scrolled, that of A-series paper. */
-    const val SCROLLED_PAGE_ASPECT = 1.414f
+    /** The widest a page may be, as a share of its height, when it's as tall as the view. */
+    const val MAX_PAGE_ASPECT = 0.75f
+
+    /** The widest a scrolled page may be, in centimeters. */
+    const val SCROLLED_MAX_WIDTH_CM = 12f
 
     /**
      * The layout for a book in a view [widthPx] by [heightPx] pixels, on a screen of [dpi] and
-     * [verticalDpi] physical pixels per inch across and down. A view narrower than 0.8 times its
-     * height shows one page at a time; a wider one scrolls pages if it's at most 9 cm tall, and
-     * shows two-page spreads otherwise. Pages are shown at their printed size, so the reader's
-     * [options] (the base font size above all) set how large things look. Rounding to whole dp
-     * keeps sub-pixel layout jitter from triggering recompiles. See [ptPerCssPx] for [density].
+     * [verticalDpi] physical pixels per inch across and down:
+     * - narrower than 0.9 times its height: one page at a time, as tall as the view and at most
+     *   as wide, or 0.75 times as wide as it's tall;
+     * - otherwise, at least 12.5 cm tall: two-page spreads, each page as tall as the view and at
+     *   most half as wide, or 0.75 times as wide as it's tall;
+     * - otherwise: scrolled pages as wide as the view but at most 12 cm, 1/0.75 times as tall.
+     *
+     * Pages are shown at their printed size, so the reader's [options] (the base font size above
+     * all) set how large things look. Rounding to whole dp keeps sub-pixel layout jitter from
+     * triggering recompiles. See [ptPerCssPx] for [density].
      */
     fun bookLayout(
         widthPx: Int,
@@ -61,15 +76,22 @@ object ViewGeometry {
         options: ReadingOptions = ReadingOptions(),
     ): ViewLayout {
         val ptPerCssPx = ptPerCssPx(density, dpi)
-        val widthPt = (widthPx / density).roundToInt() * ptPerCssPx
-        val heightPt = (heightPx / density).roundToInt() * ptPerCssPx
+        val widthDp = (widthPx / density).roundToInt()
+        val heightDp = (heightPx / density).roundToInt()
+        val widthPt = widthDp * ptPerCssPx
+        val heightPt = heightDp * ptPerCssPx
         val heightCm = heightPx / verticalDpi * 2.54f
         val (pageWidthPt, pageHeightPt, mode) = when {
-            widthPx < SINGLE_PAGE_MAX_ASPECT * heightPx -> Triple(widthPt, heightPt, PageMode.SINGLE)
-            heightCm <= SCROLLED_MAX_HEIGHT_CM -> Triple(widthPt, widthPt * SCROLLED_PAGE_ASPECT, PageMode.SCROLLED)
-            else -> Triple(widthPt / 2, heightPt, PageMode.SPREAD)
+            widthPx < SINGLE_PAGE_MAX_ASPECT * heightPx ->
+                Triple(minOf(widthPt, MAX_PAGE_ASPECT * heightPt), heightPt, PageMode.SINGLE)
+            heightCm >= SPREAD_MIN_HEIGHT_CM ->
+                Triple(minOf(widthPt / 2, MAX_PAGE_ASPECT * heightPt), heightPt, PageMode.SPREAD)
+            else -> {
+                val pageWidthPt = minOf(widthPt, SCROLLED_MAX_WIDTH_CM / 2.54f * 72f)
+                Triple(pageWidthPt, pageWidthPt / MAX_PAGE_ASPECT, PageMode.SCROLLED)
+            }
         }
-        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode, options)
+        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode, widthDp, heightDp, options)
     }
 
     /**

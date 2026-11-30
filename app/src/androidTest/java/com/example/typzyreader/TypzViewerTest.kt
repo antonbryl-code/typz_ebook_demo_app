@@ -242,8 +242,8 @@ class TypzViewerTest {
     }
 
     @Test
-    fun keepsTheReadersPlaceWhenTheFontSizeChanges() {
-        // A four-chapter book: jump to Chapter 3, change the font size in the settings, and the
+    fun keepsTheReadersPlaceWhenTheTextSizeChanges() {
+        // A four-chapter book: jump to Chapter 3, change the text size in the settings, and the
         // reader is still in Chapter 3, now on more pages.
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(500)" }
         val setup = """#set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")), margin: 12pt)""" +
@@ -265,7 +265,7 @@ class TypzViewerTest {
         showBars()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithContentDescription("Font size").performSemanticsAction(SemanticsActions.SetProgress) { it(14f) }
+        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
         compose.onNodeWithText("Close").performClick()
 
         compose.waitUntil(timeoutMillis = 20_000) {
@@ -421,19 +421,19 @@ class TypzViewerTest {
     }
 
     @Test
-    fun appliesAndRemembersFontSize() {
+    fun appliesAndRemembersTextSize() {
         val uri = Uri.fromFile(writeInputsBook())
         compose.setContent {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
         }
         waitForDocument("; reading 10pt full-color one-page false")
-        // The font size leaves the page size as it was.
+        // The text size leaves the page size as it was.
         waitForDocument(laidOut(400))
 
         openSettings()
-        compose.onNodeWithText("Font size: 10 pt").assertExists()
-        compose.onNodeWithContentDescription("Font size").performSemanticsAction(SemanticsActions.SetProgress) { it(13f) }
-        compose.onNodeWithText("Font size: 13 pt").assertExists()
+        compose.onNodeWithText("Text size: 4").assertExists()
+        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
+        compose.onNodeWithText("Text size: 7").assertExists()
         waitForDocument("; reading 13pt full-color one-page false")
         waitForDocument(laidOut(400))
         assertEquals(13, ReaderSettings(context).baseFontSizePt)

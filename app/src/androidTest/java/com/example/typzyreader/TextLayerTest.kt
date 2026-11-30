@@ -70,6 +70,6 @@ class TextLayerTest {
         // Not an assertion: leaves the viewer's HTML for a sample in the app's cache, so the text
         // layer can be checked in a desktop Chromium (selection, copy) after pulling it.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        File(context.cacheDir, "text-layer-sample.html").writeText(DocumentHtml.build(compile(page), dark = false, mode = PageMode.SCROLLED))
+        File(context.cacheDir, "text-layer-sample.html").writeText(DocumentHtml.build(compile(page), mode = PageMode.SCROLLED))
     }
 }

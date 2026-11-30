@@ -16,6 +16,17 @@ class ReaderSettingsTest {
     }
 
     @Test
+    fun offersTextSizes1To8For7To14pt() {
+        assertEquals(7, ReadingOptions.baseFontSizeFor(1))
+        assertEquals(8, ReadingOptions.baseFontSizeFor(2))
+        assertEquals(14, ReadingOptions.baseFontSizeFor(8))
+        assertEquals(1, ReadingOptions(7).textSize)
+        assertEquals(8, ReadingOptions(14).textSize)
+        // The default is text size 4.
+        assertEquals(4, ReadingOptions().textSize)
+    }
+
+    @Test
     fun defaultsTo10ptInFullColorWithOrnaments() {
         assertEquals(ReadingOptions(10, grayscale = false, skipOptionalOrnaments = false), ReadingOptions())
     }

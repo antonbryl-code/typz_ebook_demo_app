@@ -11,7 +11,7 @@ class DocumentHtmlTest {
 
     @Test
     fun stacksPagesInOrder() {
-        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 60f, "b")), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 60f, "b")), ""), mode = PageMode.SCROLLED)
         assertEquals(2, Regex("<div class=\"page\"").findAll(html).count())
         assertTrue(html.indexOf("id=%22a%22") < html.indexOf("id=%22b%22"))
     }
@@ -19,14 +19,14 @@ class DocumentHtmlTest {
     @Test
     fun sizesPagesInCssPixels() {
         // 300pt = 400 CSS px, the view's width, which every page has.
-        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), mode = PageMode.SCROLLED)
         assertTrue(html, html.contains("width: 400.000px; aspect-ratio: 300.000 / 41.500"))
     }
 
     @Test
     fun sizesPagesForTheScreen() {
         // At 0.5pt per CSS px, a 200pt page is 400 CSS px wide.
-        val html = DocumentHtml.build(TypstDocument(listOf(page(200f, 40f, "a")), ""), dark = false, mode = PageMode.SCROLLED, ptPerCssPx = 0.5f)
+        val html = DocumentHtml.build(TypstDocument(listOf(page(200f, 40f, "a")), ""), mode = PageMode.SCROLLED, ptPerCssPx = 0.5f)
         assertTrue(html, html.contains("width: 400.000px; aspect-ratio: 200.000 / 40.000"))
     }
 
@@ -84,16 +84,16 @@ class DocumentHtmlTest {
     @Test
     fun runsTheScreensOfBooksBoundOnTheRightFromRightToLeft() {
         val document = TypstDocument(listOf(page(300f, 600f, "a"), page(300f, 600f, "b"), page(300f, 600f, "c")), "")
-        val html = DocumentHtml.build(document, dark = false, mode = PageMode.SPREAD, binding = Binding.RIGHT)
+        val html = DocumentHtml.build(document, mode = PageMode.SPREAD, binding = Binding.RIGHT)
         // The last screen (b, c) comes first on the page, mirrored: c on the left of b. Page a,
         // alone on the first screen, is rightmost, on the left of a blank slot.
         assertTrue(html.indexOf("id=%22c%22") < html.indexOf("id=%22b%22") && html.indexOf("id=%22b%22") < html.indexOf("id=%22a%22"))
         // Page a ends the last spread on the page, with the blank slot after it, on the right.
         assertTrue(html, html.endsWith("</div></div></div><div class=\"slot\"></div></div>\n</body></html>"))
-        val single = DocumentHtml.build(document, dark = false, mode = PageMode.SINGLE, binding = Binding.RIGHT)
+        val single = DocumentHtml.build(document, mode = PageMode.SINGLE, binding = Binding.RIGHT)
         assertTrue(single.indexOf("id=%22c%22") < single.indexOf("id=%22b%22") && single.indexOf("id=%22b%22") < single.indexOf("id=%22a%22"))
         // Scrolled pages read top to bottom either way.
-        val scrolled = DocumentHtml.build(document, dark = false, mode = PageMode.SCROLLED, binding = Binding.RIGHT)
+        val scrolled = DocumentHtml.build(document, mode = PageMode.SCROLLED, binding = Binding.RIGHT)
         assertTrue(scrolled.indexOf("id=%22a%22") < scrolled.indexOf("id=%22b%22"))
     }
 
@@ -126,7 +126,7 @@ class DocumentHtmlTest {
     @Test
     fun laysSwipedPagesSideBySideAScreenAtATime() {
         val document = TypstDocument(listOf(page(300f, 600f, "a"), page(300f, 600f, "b"), page(300f, 600f, "c")), "")
-        val html = DocumentHtml.build(document, dark = false, mode = PageMode.SPREAD)
+        val html = DocumentHtml.build(document, mode = PageMode.SPREAD)
         assertTrue(html, html.contains("html { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; }"))
         assertTrue(html, html.contains("scroll-snap-align: start; scroll-snap-stop: always;"))
         assertTrue(html, html.contains("minimum-scale=1"))
@@ -141,7 +141,7 @@ class DocumentHtmlTest {
     @Test
     fun scrollsBookPagesWithGapsBetweenThem() {
         val document = TypstDocument(listOf(page(300f, 424f, "a"), page(300f, 424f, "b")), "")
-        val html = DocumentHtml.build(document, dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(document, mode = PageMode.SCROLLED)
         assertTrue(html, html.contains(".page { margin: 0 auto 12px; }\n.page:last-child { margin-bottom: 0; }"))
         assertTrue(html, html.contains("width: 400.000px"))
         // Sections below the first page are lower by the gap above them.
@@ -151,7 +151,7 @@ class DocumentHtmlTest {
 
     @Test
     fun showsPagesAsLazyImages() {
-        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a")), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a")), ""), mode = PageMode.SCROLLED)
         assertTrue(html, html.contains(
             "<img class=\"svg\" alt=\"\" loading=\"lazy\" decoding=\"async\" " +
                 "src=\"data:image/svg+xml,%3Csvg id=%22a%22 width=%22300.0pt%22%3E%3C/svg%3E\">"
@@ -168,7 +168,7 @@ class DocumentHtmlTest {
     @Test
     fun keepsHugePagesInline() {
         val huge = TypstPage("<svg id=\"big\">" + "x".repeat(1_500_001) + "</svg>", "", 300f, 40f)
-        val html = DocumentHtml.build(TypstDocument(listOf(huge), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(listOf(huge), ""), mode = PageMode.SCROLLED)
         assertTrue(html.contains("<svg id=\"big\">"))
         assertFalse(html.contains("data:image/svg+xml"))
     }
@@ -186,7 +186,7 @@ class DocumentHtmlTest {
     fun findsThePageAtTheTopOfAScrolledBook() {
         // Pages 400 CSS px tall at 0.75pt per px (300pt), with 12 px gaps.
         val document = TypstDocument(List(3) { page(300f, 300f, "p$it") }, "")
-        val layout = ViewLayout(300f, 0.75f, 300f, PageMode.SCROLLED)
+        val layout = ViewLayout(300f, 0.75f, 300f, PageMode.SCROLLED, 400, 600)
         assertEquals(0, DocumentHtml.pageAt(document, layout, 0f))
         assertEquals(0, DocumentHtml.pageAt(document, layout, 410f))
         assertEquals(1, DocumentHtml.pageAt(document, layout, 412f))
@@ -195,7 +195,7 @@ class DocumentHtmlTest {
 
     @Test
     fun leavesRoomForTheBottomBar() {
-        val html = DocumentHtml.build(TypstDocument(emptyList(), ""), dark = false, mode = PageMode.SCROLLED, topPaddingPx = 64, bottomPaddingPx = 64)
+        val html = DocumentHtml.build(TypstDocument(emptyList(), ""), mode = PageMode.SCROLLED, topPaddingPx = 64, bottomPaddingPx = 64)
         assertTrue(html, html.contains("body { padding-top: 64px; padding-bottom: 64px; }"))
         // No thin scrollbars.
         assertTrue(html, html.contains("scrollbar-width: none"))
@@ -232,7 +232,7 @@ class DocumentHtmlTest {
             listOf(page(300f, 600f, "a"), page(300f, 600f, "b"), page(300f, 600f, "c")), "", null,
             listOf(TypstSection("One", 0, 0f), TypstSection("Two", 1, 300f)),
         )
-        val bounds = DocumentHtml.sectionBounds(document, ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE))
+        val bounds = DocumentHtml.sectionBounds(document, ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE, 400, 800))
         assertEquals(listOf(0f, 1.5f), bounds.starts)
         assertEquals(3f, bounds.end, 0f)
         // The second spread starts at page 1.
@@ -242,31 +242,42 @@ class DocumentHtmlTest {
 
     @Test
     fun laysTextLayerOverEachPage() {
-        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), mode = PageMode.SCROLLED)
         // After the SVG, inside the page, with the page's point unit for its lengths.
         assertTrue(html, html.contains("--u: calc(100cqw / 300.000)\"><img class=\"svg\" alt=\"\" loading=\"lazy\""))
         assertTrue(html, html.contains("%3C/svg%3E\"><div class=\"t\"><div class=\"l\">a</div></div></div>"))
     }
 
     @Test
-    fun followsDarkMode() {
+    fun showsPagesOnBlack() {
         val empty = TypstDocument(emptyList(), "")
-        val light = DocumentHtml.build(empty, dark = false, mode = PageMode.SCROLLED)
-        val dark = DocumentHtml.build(empty, dark = true, mode = PageMode.SCROLLED)
-        assertTrue(light, light.contains("background: #e8e8e8") && light.contains("content=\"light\""))
-        assertTrue(dark, dark.contains("background: #202124") && dark.contains("content=\"dark\""))
+        for (mode in PageMode.entries) {
+            val html = DocumentHtml.build(empty, mode = mode)
+            assertTrue(html, html.contains("html, body { margin: 0; padding: 0; background: #000;"))
+        }
+    }
+
+    @Test
+    fun dividesTheTwoPagesOfASpread() {
+        val document = TypstDocument(listOf(page(300f, 600f, "a"), page(300f, 600f, "b")), "")
+        val spread = DocumentHtml.build(document, mode = PageMode.SPREAD)
+        assertTrue(spread, spread.contains(".spread::after {"))
+        assertTrue(spread, spread.contains("left: 50%;"))
+        assertTrue(spread, spread.contains("background: #c8c8c8"))
+        // Single pages have no divider.
+        assertFalse(DocumentHtml.build(document, mode = PageMode.SINGLE).contains(".spread::after"))
     }
 
     @Test
     fun leavesRoomForToolbar() {
         val empty = TypstDocument(emptyList(), "")
-        assertTrue(DocumentHtml.build(empty, dark = false, mode = PageMode.SCROLLED).contains("body { padding-top: 0px; padding-bottom: 0px; }"))
-        assertTrue(DocumentHtml.build(empty, dark = false, mode = PageMode.SCROLLED, topPaddingPx = 64).contains("body { padding-top: 64px; padding-bottom: 0px; }"))
+        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED).contains("body { padding-top: 0px; padding-bottom: 0px; }"))
+        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED, topPaddingPx = 64).contains("body { padding-top: 64px; padding-bottom: 0px; }"))
     }
 
     @Test
     fun usesDeviceWidthViewport() {
-        val html = DocumentHtml.build(TypstDocument(emptyList(), ""), dark = false, mode = PageMode.SCROLLED)
+        val html = DocumentHtml.build(TypstDocument(emptyList(), ""), mode = PageMode.SCROLLED)
         assertTrue(html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1\">"))
     }
 }

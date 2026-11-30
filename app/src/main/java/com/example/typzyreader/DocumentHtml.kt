@@ -49,50 +49,47 @@ object DocumentHtml {
     const val BOOK_PAGE_GAP_PX = 12
 
     /**
-     * [dark] picks the background around the pages (the pages themselves stay as the document
-     * paints them). It's passed in rather than left to `prefers-color-scheme`, which the WebView
-     * derives from the app's XML theme instead of the system's dark mode. [topPaddingPx] keeps
-     * the top of the document clear of a toolbar laid over the view. In [PageMode.SCROLLED],
+     * Pages are shown on black, which fills the view around pages narrower than it and the gaps
+     * between scrolled pages. [topPaddingPx] keeps the top of the document clear of a toolbar
+     * laid over the view. In [PageMode.SCROLLED],
      * [ptPerCssPx] sets the size pages appear at; the default is CSS's own 96 px per 72pt. In the
      * swiped [mode]s, pages are sized to fill their place on screen instead, and the [binding]
      * sets which way they run.
      */
     fun build(
         document: TypstDocument,
-        dark: Boolean,
         mode: PageMode,
         topPaddingPx: Int = 0,
         ptPerCssPx: Float = 0.75f,
         bottomPaddingPx: Int = 0,
         binding: Binding = Binding.LEFT,
     ): String = if (mode.swiped) {
-        buildSwiped(document, dark, mode, binding)
+        buildSwiped(document, mode, binding)
     } else {
-        buildScrolled(document, dark, topPaddingPx, bottomPaddingPx, ptPerCssPx)
+        buildScrolled(document, topPaddingPx, bottomPaddingPx, ptPerCssPx)
     }
 
     private fun buildScrolled(
         document: TypstDocument,
-        dark: Boolean,
         topPaddingPx: Int,
         bottomPaddingPx: Int,
         ptPerCssPx: Float,
     ): String = buildString {
-        appendHead(dark, """
+        appendHead("""
               body { padding-top: ${topPaddingPx}px; padding-bottom: ${bottomPaddingPx}px; }
               .page { margin: 0 auto ${BOOK_PAGE_GAP_PX}px; }
               .page:last-child { margin-bottom: 0; }
-        """, background(dark))
+        """)
         for (page in document.pages) {
-            // Typst sizes pages in pt; every page is as wide as the view.
+            // Typst sizes pages in pt; centered in the view if narrower than it.
             appendPage(page, "${css(page.widthPt / ptPerCssPx)}px")
             append("\n")
         }
         append("</body></html>")
     }
 
-    private fun buildSwiped(document: TypstDocument, dark: Boolean, mode: PageMode, binding: Binding): String = buildString {
-        appendHead(dark, """
+    private fun buildSwiped(document: TypstDocument, mode: PageMode, binding: Binding): String = buildString {
+        appendHead("""
               /* The page itself scrolls sideways, so the WebView reports the scroll position. */
               html { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; }
               body { display: flex; width: max-content; height: 100vh; }
@@ -106,7 +103,7 @@ object DocumentHtml {
               .spread > .slot:first-child:not(:last-child) { justify-content: flex-end; }
               .spread > .slot:last-child:not(:first-child) { justify-content: flex-start; }
               .page { flex: none; }
-        """, background(dark))
+        """ + if (mode == PageMode.SPREAD) SPREAD_DIVIDER_CSS else "")
         val screens = screens(document.pages.size, mode, binding)
         // Left to right on the page: the first screen leftmost, or rightmost if bound on the right.
         for (screen in if (binding == Binding.RIGHT) screens.asReversed() else screens) {
@@ -125,8 +122,7 @@ object DocumentHtml {
         append("</body></html>")
     }
 
-    private fun StringBuilder.appendHead(dark: Boolean, css: String, background: String) {
-        val scheme = if (dark) "dark" else "light"
+    private fun StringBuilder.appendHead(css: String) {
         // Books are laid out for the view; zooming out would only show the next pages, small.
         val viewport = "width=device-width, initial-scale=1, minimum-scale=1"
         append(
@@ -135,9 +131,9 @@ object DocumentHtml {
             <html><head>
             <meta charset="utf-8">
             <meta name="viewport" content="$viewport">
-            <meta name="color-scheme" content="$scheme">
+            <meta name="color-scheme" content="dark">
             <style>
-              html, body { margin: 0; padding: 0; background: $background; scrollbar-width: none; }
+              html, body { margin: 0; padding: 0; background: $BACKGROUND; scrollbar-width: none; }
             """.trimIndent()
         )
         append("\n")
@@ -216,7 +212,20 @@ object DocumentHtml {
         }
     }
 
-    private fun background(dark: Boolean) = if (dark) "#202124" else "#e8e8e8"
+    /** Around and between the pages. */
+    private const val BACKGROUND = "#000"
+
+    /**
+     * A thin light-gray line down the middle of each spread, where its two pages meet (or the one
+     * page meets the blank slot beside it), laid over their edges so it takes no room from them.
+     */
+    private const val SPREAD_DIVIDER_CSS = """
+              .spread { position: relative; }
+              .spread::after {
+                content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
+                width: 1px; margin-left: -0.5px; background: #c8c8c8; z-index: 1;
+              }
+    """
 
     /**
      * The pages on each screen of a swiped [mode], screens in reading order and each one's pages

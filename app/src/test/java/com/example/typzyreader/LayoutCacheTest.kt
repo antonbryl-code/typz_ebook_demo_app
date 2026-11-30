@@ -5,8 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LayoutCacheTest {
-    private val portrait = ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE)
-    private val landscape = ViewLayout(600f, 0.75f, 848f, PageMode.SCROLLED)
+    private val portrait = ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE, 400, 800)
+    private val landscape = ViewLayout(600f, 0.75f, 848f, PageMode.SCROLLED, 800, 400)
 
     @Test
     fun keepsLayoutsToGoBackTo() {
@@ -14,8 +14,8 @@ class LayoutCacheTest {
         cache[portrait] = "portrait pages"
         cache[landscape] = "landscape pages"
         assertEquals("portrait pages", cache[portrait])
-        assertEquals("landscape pages", cache[ViewLayout(600f, 0.75f, 848f, PageMode.SCROLLED)])
-        assertNull(cache[ViewLayout(320f, 0.75f, 600f, PageMode.SINGLE)])
+        assertEquals("landscape pages", cache[ViewLayout(600f, 0.75f, 848f, PageMode.SCROLLED, 800, 400)])
+        assertNull(cache[ViewLayout(320f, 0.75f, 600f, PageMode.SINGLE, 427, 800)])
     }
 
     @Test

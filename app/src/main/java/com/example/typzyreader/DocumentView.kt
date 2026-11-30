@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,11 +64,10 @@ fun DocumentView(
     slides: Flow<Float> = emptyFlow(),
     binding: Binding = Binding.LEFT,
 ) {
-    val dark = isSystemInDarkTheme()
     // With the device-width viewport, 1 CSS px = 1 dp.
-    val html = remember(document, layout, dark, topPadding, bottomPadding, binding) {
+    val html = remember(document, layout, topPadding, bottomPadding, binding) {
         DocumentHtml.build(
-            document, dark, layout.mode, topPadding.value.roundToInt(), layout.ptPerCssPx, bottomPadding.value.roundToInt(),
+            document, layout.mode, topPadding.value.roundToInt(), layout.ptPerCssPx, bottomPadding.value.roundToInt(),
             binding,
         )
     }
@@ -214,17 +212,10 @@ private sealed interface RestoreTarget {
 
 private fun View.widthCssPx() = width / resources.displayMetrics.density
 
-/**
- * Whether the view is the size [layout] was made for, give or take the rounding to whole dp:
- * as wide as its pages (two of them, for spreads) and, when swiped, as tall.
- */
-private fun View.shows(layout: ViewLayout): Boolean {
-    val pagesAcross = if (layout.mode == PageMode.SPREAD) 2 else 1
-    val widthOk = abs(layout.widthPt / layout.ptPerCssPx * pagesAcross - widthCssPx()) < SIZE_TOLERANCE_CSS_PX
-    val heightOk = !layout.mode.swiped ||
-        abs(layout.heightPt / layout.ptPerCssPx - height / resources.displayMetrics.density) < SIZE_TOLERANCE_CSS_PX
-    return widthOk && heightOk
-}
+/** Whether the view is the size [layout] was made for, give or take the rounding to whole dp. */
+private fun View.shows(layout: ViewLayout): Boolean =
+    abs(layout.viewWidthDp - widthCssPx()) < SIZE_TOLERANCE_CSS_PX &&
+        abs(layout.viewHeightDp - height / resources.displayMetrics.density) < SIZE_TOLERANCE_CSS_PX
 
 /** More than the rounding of a layout to whole dp (see [ViewGeometry]), in CSS px. */
 private const val SIZE_TOLERANCE_CSS_PX = 1.5f

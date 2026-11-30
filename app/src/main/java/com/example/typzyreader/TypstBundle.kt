@@ -47,11 +47,25 @@ data class ReadingOptions(
     val grayscale: Boolean = false,
     val skipOptionalOrnaments: Boolean = false,
 ) {
+    /** The text size the reader picks in the settings: 1 to 8, standing for 7pt to 14pt. */
+    val textSize: Int get() = baseFontSizePt - TEXT_SIZE_OFFSET_PT
+
     companion object {
         /** The range the format allows for `ebook-base-font-size`, in points. */
         const val MIN_BASE_FONT_SIZE_PT = 7
         const val MAX_BASE_FONT_SIZE_PT = 14
         const val DEFAULT_BASE_FONT_SIZE_PT = 10
+
+        /**
+         * The text sizes offered in the settings instead of font sizes, as the specification's
+         * guidelines suggest: text size n is a base font size of 6 + n points.
+         */
+        const val MIN_TEXT_SIZE = 1
+        const val MAX_TEXT_SIZE = 8
+        private const val TEXT_SIZE_OFFSET_PT = 6
+
+        /** The base font size, in points, that text size [textSize] stands for. */
+        fun baseFontSizeFor(textSize: Int): Int = TEXT_SIZE_OFFSET_PT + textSize
     }
 }
 

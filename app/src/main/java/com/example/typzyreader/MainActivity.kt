@@ -556,20 +556,22 @@ private fun SettingsDialog(
         title = { Text("Settings") },
         text = {
             Column {
-                Text("Font size: ${options.baseFontSizePt} pt")
+                Text("Text size: ${options.textSize}")
                 Slider(
-                    value = options.baseFontSizePt.toFloat(),
+                    value = options.textSize.toFloat(),
                     onValueChange = {
-                        val pt = ReaderSettings.validBaseFontSize(it.roundToInt())
-                        if (pt != options.baseFontSizePt) onOptionsChange(options.copy(baseFontSizePt = pt))
+                        val textSize = it.roundToInt().coerceIn(ReadingOptions.MIN_TEXT_SIZE, ReadingOptions.MAX_TEXT_SIZE)
+                        if (textSize != options.textSize) {
+                            onOptionsChange(options.copy(baseFontSizePt = ReadingOptions.baseFontSizeFor(textSize)))
+                        }
                     },
-                    valueRange = ReadingOptions.MIN_BASE_FONT_SIZE_PT.toFloat()..ReadingOptions.MAX_BASE_FONT_SIZE_PT.toFloat(),
-                    // The positions between the two ends, a point apart.
-                    steps = ReadingOptions.MAX_BASE_FONT_SIZE_PT - ReadingOptions.MIN_BASE_FONT_SIZE_PT - 1,
-                    modifier = Modifier.semantics { contentDescription = "Font size" },
+                    valueRange = ReadingOptions.MIN_TEXT_SIZE.toFloat()..ReadingOptions.MAX_TEXT_SIZE.toFloat(),
+                    // The positions between the two ends.
+                    steps = ReadingOptions.MAX_TEXT_SIZE - ReadingOptions.MIN_TEXT_SIZE - 1,
+                    modifier = Modifier.semantics { contentDescription = "Text size" },
                 )
                 Text(
-                    text = "The size of the body text. Books choose the sizes of headings and the rest.",
+                    text = "The size of the body text, from 7 pt at 1 to 14 pt at 8. Books choose the sizes of headings and the rest.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(16.dp))
