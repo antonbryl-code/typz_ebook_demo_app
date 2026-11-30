@@ -7,35 +7,46 @@ import androidx.core.content.edit
 class ReaderSettings(context: Context) {
     private val preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
-    /** The size of books' body text, in points (see [ReadingOptions.baseFontSizePt]). */
+    /** The base font size until the reader picks one, which depends on the kind of device. */
+    private val defaultBaseFontSizePt =
+        defaultBaseFontSize(context.resources.configuration.smallestScreenWidthDp)
+
+    /**
+     * The size of books' body text, in points (see [ReadingOptions.baseFontSizePt]): the one the
+     * reader picked, else the device's default (see [defaultBaseFontSize]).
+     */
     var baseFontSizePt: Int
-        get() = validBaseFontSize(preferences.getInt(KEY_BASE_FONT_SIZE, ReadingOptions.DEFAULT_BASE_FONT_SIZE_PT))
+        get() = validBaseFontSize(preferences.getInt(KEY_BASE_FONT_SIZE, defaultBaseFontSizePt))
         set(value) = preferences.edit { putInt(KEY_BASE_FONT_SIZE, validBaseFontSize(value)) }
 
-    /** Whether books are told to show themselves in grayscale. */
-    var grayscale: Boolean
-        get() = preferences.getBoolean(KEY_GRAYSCALE, false)
-        set(value) = preferences.edit { putBoolean(KEY_GRAYSCALE, value) }
-
-    /** Whether books are told to leave out the ornaments they can do without. */
-    var skipOptionalOrnaments: Boolean
-        get() = preferences.getBoolean(KEY_SKIP_OPTIONAL_ORNAMENTS, false)
-        set(value) = preferences.edit { putBoolean(KEY_SKIP_OPTIONAL_ORNAMENTS, value) }
-
-    /** All of the settings that books are compiled with. */
-    var readingOptions: ReadingOptions
-        get() = ReadingOptions(baseFontSizePt, grayscale, skipOptionalOrnaments)
-        set(value) {
-            baseFontSizePt = value.baseFontSizePt
-            grayscale = value.grayscale
-            skipOptionalOrnaments = value.skipOptionalOrnaments
-        }
+    /**
+     * What books are compiled with, as far as it's the reader's choice: the base font size. The
+     * color mode and optional ornaments depend on the device, not on settings, and keep their
+     * defaults for now.
+     */
+    val readingOptions: ReadingOptions get() = ReadingOptions(baseFontSizePt)
 
     companion object {
         const val FILE_NAME = "settings"
         private const val KEY_BASE_FONT_SIZE = "base_font_size_pt"
-        private const val KEY_GRAYSCALE = "grayscale"
-        private const val KEY_SKIP_OPTIONAL_ORNAMENTS = "skip_optional_ornaments"
+
+        /** Below this smallest screen width, in dp, a device counts as a phone (Android's usual tablet boundary). */
+        const val PHONE_MAX_SMALLEST_WIDTH_DP = 600
+
+        /** The text size phones start at: their screens are small, so books start small too. */
+        const val PHONE_DEFAULT_TEXT_SIZE = 2
+
+        /**
+         * The base font size, in points, for a device whose smallest screen width is
+         * [smallestScreenWidthDp]: text size 2 (8pt) on phones, [ReadingOptions.DEFAULT_BASE_FONT_SIZE_PT]
+         * (text size 4) on larger devices.
+         */
+        fun defaultBaseFontSize(smallestScreenWidthDp: Int): Int =
+            if (smallestScreenWidthDp < PHONE_MAX_SMALLEST_WIDTH_DP) {
+                ReadingOptions.baseFontSizeFor(PHONE_DEFAULT_TEXT_SIZE)
+            } else {
+                ReadingOptions.DEFAULT_BASE_FONT_SIZE_PT
+            }
 
         /** [pt] if the format allows it as a base font size, else the nearest size it does. */
         fun validBaseFontSize(pt: Int): Int =

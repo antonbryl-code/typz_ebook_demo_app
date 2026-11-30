@@ -16,7 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,7 +55,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,7 +84,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -536,7 +533,7 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
             options = readingOptions,
             onOptionsChange = {
                 readingOptions = it
-                settings.readingOptions = it
+                settings.baseFontSizePt = it.baseFontSizePt
             },
             onDismiss = { showSettings = false },
         )
@@ -570,33 +567,9 @@ private fun SettingsDialog(
                     steps = ReadingOptions.MAX_TEXT_SIZE - ReadingOptions.MIN_TEXT_SIZE - 1,
                     modifier = Modifier.semantics { contentDescription = "Text size" },
                 )
-                Spacer(Modifier.height(16.dp))
-                SettingSwitch("Grayscale", options.grayscale) { onOptionsChange(options.copy(grayscale = it)) }
-                SettingSwitch("Skip optional ornaments", options.skipOptionalOrnaments) {
-                    onOptionsChange(options.copy(skipOptionalOrnaments = it))
-                }
-                Text(
-                    text = "Books that support these follow them; others look the same either way.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         },
     )
-}
-
-/** A setting turned on or off with a switch, labelled [label]; the whole row toggles it. */
-@Composable
-private fun SettingSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(vertical = 4.dp),
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
-    }
 }
 
 /**

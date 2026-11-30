@@ -39,8 +39,10 @@ class TypstDocument(
 }
 
 /**
- * The reader's choices a document is compiled with (see [TypstBundle.compile]): the size of its
- * body text, whether it's shown in grayscale, and whether to leave out ornaments it can do without.
+ * What a document is compiled with besides its page size (see [TypstBundle.compile]): the size of
+ * its body text, which the reader picks, and whether it's shown in grayscale and should leave out
+ * ornaments it can do without, which depend on the device (for now, always full color with
+ * ornaments).
  */
 data class ReadingOptions(
     val baseFontSizePt: Int = DEFAULT_BASE_FONT_SIZE_PT,

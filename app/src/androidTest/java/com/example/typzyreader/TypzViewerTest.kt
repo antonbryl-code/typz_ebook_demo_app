@@ -426,12 +426,13 @@ class TypzViewerTest {
         compose.setContent {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
         }
-        waitForDocument("; reading 10pt full-color one-page false")
+        // The test phone starts at text size 2, 8pt.
+        waitForDocument("; reading 8pt full-color one-page false")
         // The text size leaves the page size as it was.
         waitForDocument(laidOut(400))
 
         openSettings()
-        compose.onNodeWithText("Text size: 4").assertExists()
+        compose.onNodeWithText("Text size: 2").assertExists()
         compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
         compose.onNodeWithText("Text size: 7").assertExists()
         waitForDocument("; reading 13pt full-color one-page false")
@@ -441,31 +442,12 @@ class TypzViewerTest {
 
     @Test
     fun startsAtTheRememberedSettings() {
-        ReaderSettings(context).readingOptions = ReadingOptions(8, grayscale = true, skipOptionalOrnaments = true)
+        ReaderSettings(context).baseFontSizePt = 12
         val uri = Uri.fromFile(writeInputsBook())
         compose.setContent {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
         }
-        waitForDocument("; reading 8pt grayscale one-page true")
-    }
-
-    @Test
-    fun appliesAndRemembersColorModeAndOrnaments() {
-        val uri = Uri.fromFile(writeInputsBook())
-        compose.setContent {
-            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
-        }
-        waitForDocument("; reading 10pt full-color one-page false")
-
-        openSettings()
-        compose.onNodeWithText("Grayscale").performClick()
-        waitForDocument("; reading 10pt grayscale one-page false")
-        compose.onNodeWithText("Skip optional ornaments").performClick()
-        waitForDocument("; reading 10pt grayscale one-page true")
-        assertEquals(ReadingOptions(10, grayscale = true, skipOptionalOrnaments = true), ReaderSettings(context).readingOptions)
-
-        compose.onNodeWithText("Grayscale").performClick()
-        waitForDocument("; reading 10pt full-color one-page true")
+        waitForDocument("; reading 12pt full-color one-page false")
     }
 
     @Test

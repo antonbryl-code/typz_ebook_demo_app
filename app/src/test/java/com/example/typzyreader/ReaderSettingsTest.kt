@@ -27,6 +27,16 @@ class ReaderSettingsTest {
     }
 
     @Test
+    fun startsPhonesAtTextSize2AndLargerDevicesAt4() {
+        // A phone, 411 dp across, and the largest phone-sized screen.
+        assertEquals(8, ReaderSettings.defaultBaseFontSize(411))
+        assertEquals(8, ReaderSettings.defaultBaseFontSize(599))
+        // Tablets.
+        assertEquals(10, ReaderSettings.defaultBaseFontSize(600))
+        assertEquals(10, ReaderSettings.defaultBaseFontSize(800))
+    }
+
+    @Test
     fun defaultsTo10ptInFullColorWithOrnaments() {
         assertEquals(ReadingOptions(10, grayscale = false, skipOptionalOrnaments = false), ReadingOptions())
     }
