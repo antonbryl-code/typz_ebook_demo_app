@@ -570,10 +570,6 @@ private fun SettingsDialog(
                     steps = ReadingOptions.MAX_TEXT_SIZE - ReadingOptions.MIN_TEXT_SIZE - 1,
                     modifier = Modifier.semantics { contentDescription = "Text size" },
                 )
-                Text(
-                    text = "The size of the body text, from 7 pt at 1 to 14 pt at 8. Books choose the sizes of headings and the rest.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
                 Spacer(Modifier.height(16.dp))
                 SettingSwitch("Grayscale", options.grayscale) { onOptionsChange(options.copy(grayscale = it)) }
                 SettingSwitch("Skip optional ornaments", options.skipOptionalOrnaments) {
