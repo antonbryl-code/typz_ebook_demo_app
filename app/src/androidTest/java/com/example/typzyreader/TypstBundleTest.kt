@@ -76,12 +76,12 @@ class TypstBundleTest {
         "main.typ" to "#import \"template.typ\": conf\n#show: conf\n$body",
         "template.typ" to """
             #let conf(doc, paper: "a4", margin: 2.5cm) = {
-              let width = sys.inputs.at("ebook-width", default: none)
+              let width = sys.inputs.at("ebook-page-width", default: none)
               if width == none {
                 set page(paper: paper, margin: margin)
                 doc
               } else {
-                let height = eval(sys.inputs.at("ebook-height"))
+                let height = eval(sys.inputs.at("ebook-page-height"))
                 set page(width: eval(width), height: height, margin: ${MARGIN}pt)
                 doc
               }
@@ -92,9 +92,9 @@ class TypstBundleTest {
     @Test
     fun passesGeometryAsInputs() {
         val text = """
-            #assert.eq(sys.inputs.at("ebook-width"), "300.5pt")
-            #assert.eq(sys.inputs.at("ebook-height"), "420.5pt")
-            #assert.eq(sys.inputs.keys(), ("ebook-width", "ebook-height"))
+            #assert.eq(sys.inputs.at("ebook-page-width"), "300.5pt")
+            #assert.eq(sys.inputs.at("ebook-page-height"), "420.5pt")
+            #assert.eq(sys.inputs.keys(), ("ebook-page-width", "ebook-page-height"))
         """.trimIndent()
         open("main.typ" to text).use { it.compile(300.5f, 420.5f) }
     }

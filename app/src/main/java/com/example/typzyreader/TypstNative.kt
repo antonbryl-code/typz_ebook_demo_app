@@ -28,19 +28,24 @@ internal object TypstNative {
      */
     external fun manifestEntrypoint(manifest: ByteArray): String
     /**
-     * Throws [TypzFormatException] if a typst.toml is malformed or has no `[tool.typz-ebook]`
-     * section, which every .typz must have.
+     * Throws [TypzFormatException] if a typst.toml is malformed, has no `[tool.typz-ebook]`
+     * section (which every .typz must have) or has an invalid setting there.
      */
-    external fun manifestCheckSection(manifest: ByteArray)
+    external fun manifestCheck(manifest: ByteArray)
     /**
-     * The `cover-img` in the `[tool.typz-ebook]` section of a typst.toml, as a normalized path
-     * from the root of the .typz; null if it names none or the path can't be inside the .typz.
-     * Throws [TypzFormatException] if the manifest is malformed.
+     * The `cover-image` in the `[tool.typz-ebook]` section of a typst.toml, as a normalized path
+     * from the root of the .typz; null if it names none. Throws [TypzFormatException] if the
+     * manifest is invalid, e.g. the path can't be inside the .typz.
      */
-    external fun manifestCoverImg(manifest: ByteArray): String?
+    external fun manifestCoverImage(manifest: ByteArray): String?
+    /**
+     * The `binding` in the `[tool.typz-ebook]` section of a typst.toml: "left" or "right", and
+     * "left" if it names none. Throws [TypzFormatException] if the manifest is invalid.
+     */
+    external fun manifestBinding(manifest: ByteArray): String
     /**
      * The `required-fonts` in the `[tool.typz-ebook]` section of a typst.toml: font family
-     * names, as written. Throws [TypzFormatException] if the manifest is malformed.
+     * names, as written. Throws [TypzFormatException] if the manifest is invalid.
      */
     external fun manifestRequiredFonts(manifest: ByteArray): Array<String>
     /** Whether Typst's own fonts or the device's include [family]. The first call takes a moment. */

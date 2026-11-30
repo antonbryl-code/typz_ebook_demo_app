@@ -82,7 +82,7 @@ class TypzViewerTest {
      */
     private fun writeTypz(
         mainTyp: String = """
-            #set page(width: eval(sys.inputs.at("ebook-width")), height: eval(sys.inputs.at("ebook-height")))
+            #set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")))
             Hello
         """.trimIndent(),
         tool: String? = "",
@@ -175,7 +175,7 @@ class TypzViewerTest {
     @Test
     fun opensBooksWithPagesSizedForTheView() {
         val mainTyp = """
-            #set page(width: eval(sys.inputs.at("ebook-width")), height: eval(sys.inputs.at("ebook-height")))
+            #set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")))
             = One
             #pagebreak()
             = Two
@@ -202,8 +202,8 @@ class TypzViewerTest {
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(500)" }
         val mainTyp = """
             #set page(
-              width: eval(sys.inputs.at("ebook-width")),
-              height: eval(sys.inputs.at("ebook-height")),
+              width: eval(sys.inputs.at("ebook-page-width")),
+              height: eval(sys.inputs.at("ebook-page-height")),
               margin: 12pt,
             )
         """.trimIndent() + "\n" + chapters
@@ -244,7 +244,7 @@ class TypzViewerTest {
         // A four-chapter book: jump to Chapter 3, change the text size in the settings, and the
         // reader is still in Chapter 3 at the new size.
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(500)" }
-        val setup = """#set page(width: eval(sys.inputs.at("ebook-width")), height: eval(sys.inputs.at("ebook-height")), margin: 12pt)"""
+        val setup = """#set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")), margin: 12pt)"""
         val uri = Uri.fromFile(writeTypz(mainTyp = setup + "\n" + chapters))
         compose.setContent {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
@@ -276,8 +276,8 @@ class TypzViewerTest {
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(300)" }
         val mainTyp = """
             #set page(
-              width: eval(sys.inputs.at("ebook-width")),
-              height: eval(sys.inputs.at("ebook-height")),
+              width: eval(sys.inputs.at("ebook-page-width")),
+              height: eval(sys.inputs.at("ebook-page-height")),
               margin: 12pt,
             )
         """.trimIndent() + "\n" + chapters
@@ -301,6 +301,11 @@ class TypzViewerTest {
     @Test
     fun refusesManifestsWithoutTheTypzEbookSection() {
         assertRefused(null, "No [tool.typz-ebook] section in typst.toml")
+    }
+
+    @Test
+    fun refusesInvalidManifestSettings() {
+        assertRefused("binding = \"top\"\n", "binding in typst.toml must be \"left\" or \"right\", not \"top\"")
     }
 
     @Test
@@ -349,7 +354,7 @@ class TypzViewerTest {
     @Test
     fun highlightsTheSectionBeingRead() {
         val mainTyp = """
-            #set page(width: eval(sys.inputs.at("ebook-width")), height: eval(sys.inputs.at("ebook-height")))
+            #set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")))
             = Chapter One
             #lorem(600)
             = Chapter Two
@@ -532,7 +537,7 @@ class TypzViewerTest {
         open(first)
         val second = writeTypz(
             mainTyp = "#set document(title: \"Second Book\")\nHello",
-            tool = "cover-img = \"cover.png\"\n",
+            tool = "cover-image = \"cover.png\"\n",
             name = "recent-2.typz",
             extraFiles = mapOf("cover.png" to cover),
         )

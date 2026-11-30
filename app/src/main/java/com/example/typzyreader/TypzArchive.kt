@@ -7,6 +7,18 @@ import java.util.zip.ZipInputStream
 
 class TypzFormatException(message: String) : IOException(message)
 
+/** Which edge of a book its pages are bound at, as its manifest's `binding` says. */
+enum class Binding(val value: String) {
+    LEFT("left"),
+
+    /** For right-to-left scripts. */
+    RIGHT("right");
+
+    companion object {
+        fun of(value: String): Binding = entries.first { it.value == value }
+    }
+}
+
 /**
  * Every file of a .typz keyed by its path inside the zip, plus the entrypoint to compile and the
  * path of the cover image, if the manifest names one.
@@ -14,22 +26,23 @@ class TypzFormatException(message: String) : IOException(message)
 class TypzContents(
     val entrypoint: String,
     val files: Map<String, ByteArray>,
-    val coverImg: String? = null,
+    val coverImagePath: String? = null,
     /** Font families the manifest says the document needs, to be fetched if the device lacks them. */
     val requiredFonts: List<String> = emptyList(),
+    val binding: Binding = Binding.LEFT,
 ) {
     /**
      * The undecoded cover image. Null if the book has none of its own, or the file named by the
      * manifest isn't in the .typz, either of which calls for [R.drawable.default_cover].
      */
-    val coverImage: ByteArray? get() = coverImg?.let(files::get)
+    val coverImage: ByteArray? get() = coverImagePath?.let(files::get)
 }
 
 /**
  * Reader for .typz files: zip archives with the Typst sources at their root (and in
  * subfolders), and a typst.toml manifest there whose `[project]` section names the
  * `entrypoint` to compile. It must also have a `[tool.typz-ebook]` section, which can name
- * the `cover-img` and the `required-fonts`.
+ * the `cover-image`, the `required-fonts` and the `binding`; any of them that's there must be valid.
  */
 object TypzArchive {
     const val MANIFEST_PATH = "typst.toml"
@@ -39,32 +52,34 @@ object TypzArchive {
 
     /**
      * Reads all files of the .typz, and the entrypoint and cover image from its typst.toml. Throws
-     * [TypzFormatException] if the manifest has no `[tool.typz-ebook]` section. Whether the
+     * [TypzFormatException] if the manifest has no `[tool.typz-ebook]` section or an invalid
+     * setting there. Whether the
      * entrypoint exists is checked when the contents are opened as a [TypstBundle].
      */
     fun read(input: InputStream, maxTotalSize: Long = MAX_TOTAL_SIZE): TypzContents {
         val files = readEntries(input, maxTotalSize)
         val manifest = files[MANIFEST_PATH]
             ?: throw TypzFormatException("$MANIFEST_PATH not found at the root of the .typz file")
-        TypstNative.manifestCheckSection(manifest)
+        TypstNative.manifestCheck(manifest)
         return TypzContents(
             TypstNative.manifestEntrypoint(manifest),
             files,
-            TypstNative.manifestCoverImg(manifest),
+            TypstNative.manifestCoverImage(manifest),
             TypstNative.manifestRequiredFonts(manifest).toList(),
+            Binding.of(TypstNative.manifestBinding(manifest)),
         )
     }
 
     /**
      * Why the .typz's manifest keeps it from being opened, such as a missing `[tool.typz-ebook]`
-     * section; null if it doesn't. Reads only the manifest. Throws [TypzFormatException] if
+     * section or an invalid setting there; null if it doesn't. Reads only the manifest. Throws [TypzFormatException] if
      * there's no manifest.
      */
     fun manifestProblem(input: InputStream, maxTotalSize: Long = MAX_TOTAL_SIZE): String? {
         val manifest = readManifest(input, maxTotalSize)
             ?: throw TypzFormatException("$MANIFEST_PATH not found at the root of the .typz file")
         return try {
-            TypstNative.manifestCheckSection(manifest)
+            TypstNative.manifestCheck(manifest)
             null
         } catch (e: TypzFormatException) {
             e.message

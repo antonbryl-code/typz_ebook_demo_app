@@ -159,39 +159,54 @@ pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestEntrypoi
     })
 }
 
-/// `TypstNative.manifestCheckSection(manifest)`: throws TypzFormatException if a `typst.toml`
-/// is malformed or has no `[tool.typz-ebook]` section (see [`manifest`]).
+/// `TypstNative.manifestCheck(manifest)`: throws TypzFormatException if a `typst.toml` is
+/// malformed, has no `[tool.typz-ebook]` section or has an invalid setting there (see [`manifest`]).
 #[no_mangle]
-pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestCheckSection<'local>(
+pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestCheck<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     manifest: JByteArray<'local>,
 ) {
     guard(&mut env, (), |env| {
         let manifest = env.convert_byte_array(&manifest)?;
-        manifest::check_section(&manifest).map_err(|e| Error::new(FORMAT_EXCEPTION, e))
+        manifest::check(&manifest).map_err(|e| Error::new(FORMAT_EXCEPTION, e))
     })
 }
 
-/// `TypstNative.manifestCoverImg(manifest)`: the normalized path of the cover image named by a
-/// `typst.toml`, or null (see [`manifest`]). Throws TypzFormatException if the manifest is malformed.
+/// `TypstNative.manifestCoverImage(manifest)`: the normalized path of the cover image named by a
+/// `typst.toml`, or null (see [`manifest`]). Throws TypzFormatException if the manifest is invalid.
 #[no_mangle]
-pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestCoverImg<'local>(
+pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestCoverImage<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     manifest: JByteArray<'local>,
 ) -> jstring {
     guard(&mut env, std::ptr::null_mut(), |env| {
         let manifest = env.convert_byte_array(&manifest)?;
-        match manifest::cover_img(&manifest).map_err(|e| Error::new(FORMAT_EXCEPTION, e))? {
+        match manifest::cover_image(&manifest).map_err(|e| Error::new(FORMAT_EXCEPTION, e))? {
             Some(path) => Ok(env.new_string(path)?.into_raw()),
             None => Ok(std::ptr::null_mut()),
         }
     })
 }
 
+/// `TypstNative.manifestBinding(manifest)`: "left" or "right", the binding a `typst.toml` names
+/// or the default (see [`manifest`]). Throws TypzFormatException if the manifest is invalid.
+#[no_mangle]
+pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestBinding<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    manifest: JByteArray<'local>,
+) -> jstring {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let manifest = env.convert_byte_array(&manifest)?;
+        let binding = manifest::binding(&manifest).map_err(|e| Error::new(FORMAT_EXCEPTION, e))?;
+        Ok(env.new_string(binding.name())?.into_raw())
+    })
+}
+
 /// `TypstNative.manifestRequiredFonts(manifest)`: the font families a `typst.toml` lists as
-/// required (see [`manifest`]). Throws TypzFormatException if the manifest is malformed.
+/// required (see [`manifest`]). Throws TypzFormatException if the manifest is invalid.
 #[no_mangle]
 pub extern "system" fn Java_com_example_typzyreader_TypstNative_manifestRequiredFonts<'local>(
     mut env: JNIEnv<'local>,

@@ -61,7 +61,7 @@ class TypzManifestTest {
     @Test
     fun requiresTheTypzEbookSection() {
         val project = "[project]\nentrypoint = \"main.typ\"\n"
-        for (manifest in listOf(project, project + "[tool.typzy-reader]\ncover-img = \"c.png\"", project + "[tool.other]")) {
+        for (manifest in listOf(project, project + "[tool.typzy-reader]\ncover-image = \"c.png\"", project + "[tool.other]")) {
             val error = assertThrows(manifest, TypzFormatException::class.java) { read(manifest, "main.typ" to "") }
             assertEquals("No [tool.typz-ebook] section in typst.toml", error.message)
         }
@@ -102,7 +102,7 @@ class TypzManifestTest {
     @Test
     fun readsRequiredFonts() {
         val project = "[project]\nentrypoint = \"main.typ\"\n"
-        val listed = read(project + "[tool.typz-ebook]\nrequired-fonts = [\"Inter\", \"Noto Serif\", \"Inter\", 3]", "main.typ" to "")
+        val listed = read(project + "[tool.typz-ebook]\nrequired-fonts = [\"Inter\", \"Noto Serif\", \"Inter\"]", "main.typ" to "")
         assertEquals(listOf("Inter", "Noto Serif"), listed.requiredFonts)
         assertEquals(emptyList<String>(), read(project + section, "main.typ" to "").requiredFonts)
     }
@@ -110,20 +110,44 @@ class TypzManifestTest {
     @Test
     fun readsCoverImageNamedByManifest() {
         val contents = read(
-            "[project]\nentrypoint = \"main.typ\"\n[tool.typz-ebook]\ncover-img = \"./images/cover.png\"\n",
+            "[project]\nentrypoint = \"main.typ\"\n[tool.typz-ebook]\ncover-image = \"./images/cover.png\"\n",
             "main.typ" to "= Hello",
             "images/cover.png" to "png",
         )
-        assertEquals("images/cover.png", contents.coverImg)
+        assertEquals("images/cover.png", contents.coverImagePath)
         assertArrayEquals("png".toByteArray(), contents.coverImage)
     }
 
     @Test
-    fun hasNoCoverImageWithoutAUsableOne() {
+    fun hasNoCoverImageUnlessNamedAndPresent() {
         val project = "[project]\nentrypoint = \"main.typ\"\n"
-        for (extra in listOf("[tool.typz-ebook]", "[tool.typz-ebook]\ncover-img = 3", "[tool.typz-ebook]\ncover-img = \"../x.png\"", "[tool.typz-ebook]\ncover-img = \"missing.png\"")) {
+        for (extra in listOf("[tool.typz-ebook]", "[tool.typz-ebook]\ncover-image = \"missing.png\"")) {
             assertNull(extra, read(project + extra, "main.typ" to "= Hello").coverImage)
         }
+    }
+
+    @Test
+    fun readsBinding() {
+        val project = "[project]\nentrypoint = \"main.typ\"\n[tool.typz-ebook]\n"
+        assertEquals(Binding.LEFT, read(project, "main.typ" to "").binding)
+        assertEquals(Binding.LEFT, read(project + "binding = \"left\"", "main.typ" to "").binding)
+        assertEquals(Binding.RIGHT, read(project + "binding = \"right\"", "main.typ" to "").binding)
+    }
+
+    @Test
+    fun rejectsInvalidSettings() {
+        val project = "[project]\nentrypoint = \"main.typ\"\n[tool.typz-ebook]\n"
+        for (setting in listOf(
+            "cover-image = 3", "cover-image = \"\"", "cover-image = \"../x.png\"",
+            "required-fonts = \"Inter\"", "required-fonts = [\"Inter\", 3]", "required-fonts = [\" \"]",
+            "binding = \"Right\"", "binding = \"top\"", "binding = 1",
+        )) {
+            assertThrows(setting, TypzFormatException::class.java) { read(project + setting, "main.typ" to "") }
+        }
+        assertEquals(
+            "binding in typst.toml must be \"left\" or \"right\", not \"top\"",
+            manifestProblem("typst.toml" to project + "binding = \"top\""),
+        )
     }
 
     @Test
