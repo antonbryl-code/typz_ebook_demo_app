@@ -23,7 +23,7 @@ use typst_layout::PagedDocument;
 use crate::embedded_fonts;
 use crate::packages::Packages;
 use crate::text_layer;
-use crate::viewer_inputs::{self, ViewerGeometry};
+use crate::viewer_inputs::{self, ViewerInputs};
 
 /// Typst's embedded fonts first (so its defaults resolve to them), then the device's fonts.
 /// Scanning the system fonts takes a moment, so it happens once per process.
@@ -51,9 +51,9 @@ pub struct Bundle {
     /// How many fonts [`FONTS`] has, i.e. the index of the first extra font.
     shared_font_count: usize,
     time: Time,
-    /// Carries `geometry` in `sys.inputs`; rebuilt when a compile offers different geometry.
+    /// Carries `inputs` in `sys.inputs`; rebuilt when a compile offers different inputs.
     library: LazyHash<Library>,
-    geometry: Option<ViewerGeometry>,
+    inputs: Option<ViewerInputs>,
 }
 
 /// A compiled document: one SVG per page, plus warnings formatted like errors (empty if none).
@@ -166,7 +166,7 @@ impl Bundle {
             shared_font_count,
             time: Time::system(),
             library: LazyHash::new(Library::default()),
-            geometry: None,
+            inputs: None,
         })
     }
 
@@ -183,12 +183,12 @@ impl Bundle {
         self.files.loader().files.get(vpath.get_without_slash()).map(Bytes::as_slice)
     }
 
-    /// Compiles the entrypoint, offering `geometry` to it through `sys.inputs` (see
+    /// Compiles the entrypoint, offering `inputs` to it through `sys.inputs` (see
     /// [`viewer_inputs`]), and renders each page to SVG.
-    pub fn compile(&mut self, geometry: ViewerGeometry) -> Result<Rendered, CompileFailure> {
-        if self.geometry != Some(geometry) {
-            self.library = LazyHash::new(viewer_inputs::library(geometry));
-            self.geometry = Some(geometry);
+    pub fn compile(&mut self, inputs: ViewerInputs) -> Result<Rendered, CompileFailure> {
+        if self.inputs != Some(inputs) {
+            self.library = LazyHash::new(viewer_inputs::library(inputs));
+            self.inputs = Some(inputs);
         }
         // Forget cached load results, so packages installed since the last compile are found.
         // (Sources are kept for reuse, so this doesn't cost incremental compilation.)

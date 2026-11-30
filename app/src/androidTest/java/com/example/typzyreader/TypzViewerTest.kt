@@ -68,17 +68,18 @@ class TypzViewerTest {
         compose.activityRule.scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    /** How a one-page document describes itself laid out in a view [dp] wide at a text size. */
-    private fun laidOut(dp: Int, textSizePercent: Int = ReaderSettings.DEFAULT_TEXT_SIZE): String {
+    /** How a one-page document describes itself laid out in a view [dp] wide. */
+    private fun laidOut(dp: Int): String {
         val metrics = context.resources.displayMetrics
         val dpi = ViewGeometry.physicalDpi(metrics.xdpi, metrics.densityDpi)
-        val widthPt = dp * ViewGeometry.ptPerCssPx(metrics.density, dpi, textSizePercent / 100f)
+        val widthPt = dp * ViewGeometry.ptPerCssPx(metrics.density, dpi)
         return "1 page laid out for a ${"%.2f".format(widthPt)}pt wide view: "
     }
 
     /**
      * Writes a .typz whose manifest has [tool] in its `[tool.typz-ebook]` section, or no such
-     * section if [tool] is null.
+     * section if [tool] is null. Its pages are the size the reader asks for, as the format
+     * requires, unless [mainTyp] reads `ebook-page-width` and sets the size itself.
      */
     private fun writeTypz(
         mainTyp: String = """
@@ -91,9 +92,10 @@ class TypzViewerTest {
     ): File {
         val manifest = "[project]\nentrypoint = \"main.typ\"\n" +
             tool?.let { "[tool.typz-ebook]\n$it" }.orEmpty()
+        val source = if ("ebook-page-width" in mainTyp) mainTyp else "$PAGE_SETUP\n$mainTyp"
         val files = mapOf(
             "typst.toml" to manifest.toByteArray(),
-            "main.typ" to mainTyp.toByteArray(),
+            "main.typ" to source.toByteArray(),
         ) + extraFiles
         val file = File(context.cacheDir, name)
         ZipOutputStream(file.outputStream()).use { zip ->
@@ -193,7 +195,7 @@ class TypzViewerTest {
         // A page as wide as the view (system bars may take some of its height, so that's not checked).
         val metrics = context.resources.displayMetrics
         val dpi = ViewGeometry.physicalDpi(metrics.xdpi, metrics.densityDpi)
-        val widthPt = 400 * ViewGeometry.ptPerCssPx(metrics.density, dpi, ReaderSettings.DEFAULT_TEXT_SIZE / 100f)
+        val widthPt = 400 * ViewGeometry.ptPerCssPx(metrics.density, dpi)
         waitForDocument(": %.0f × ".format(widthPt))
     }
 
@@ -240,11 +242,12 @@ class TypzViewerTest {
     }
 
     @Test
-    fun keepsTheReadersPlaceWhenTheTextSizeChanges() {
-        // A four-chapter book: jump to Chapter 3, change the text size in the settings, and the
-        // reader is still in Chapter 3 at the new size.
+    fun keepsTheReadersPlaceWhenTheFontSizeChanges() {
+        // A four-chapter book: jump to Chapter 3, change the font size in the settings, and the
+        // reader is still in Chapter 3, now on more pages.
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(500)" }
-        val setup = """#set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")), margin: 12pt)"""
+        val setup = """#set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")), margin: 12pt)""" +
+            "\n" + BASE_FONT_SIZE_SETUP
         val uri = Uri.fromFile(writeTypz(mainTyp = setup + "\n" + chapters))
         compose.setContent {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
@@ -262,7 +265,7 @@ class TypzViewerTest {
         showBars()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(110f) }
+        compose.onNodeWithContentDescription("Font size").performSemanticsAction(SemanticsActions.SetProgress) { it(14f) }
         compose.onNodeWithText("Close").performClick()
 
         compose.waitUntil(timeoutMillis = 20_000) {
@@ -405,34 +408,104 @@ class TypzViewerTest {
         waitForDocument(laidOut(320))
     }
 
-    @Test
-    fun appliesAndRemembersTextSize() {
-        val uri = Uri.fromFile(writeTypz())
-        compose.setContent {
-            Box(Modifier.width(400.dp)) { TypzViewer(initialUri = uri) }
-        }
-        waitForDocument(laidOut(400))
+    /** A book whose only section is named after the inputs the reader gave it. */
+    private fun writeInputsBook(): File = writeTypz(
+        mainTyp = "= #sys.inputs.at(\"ebook-base-font-size\") #sys.inputs.at(\"ebook-color-mode\") " +
+            "#sys.inputs.at(\"ebook-layout\") #sys.inputs.at(\"ebook-skip-optional-ornaments\")",
+    )
 
+    private fun openSettings() {
         showBars()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Text size: 70%").assertExists()
-        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) {
-            it(100f)
-        }
-        compose.onNodeWithText("Text size: 100%").assertExists()
-        waitForDocument(laidOut(400, textSizePercent = 100))
-        assertEquals(100, ReaderSettings(context).textSizePercent)
     }
 
     @Test
-    fun startsAtTheRememberedTextSize() {
-        ReaderSettings(context).textSizePercent = 120
-        val uri = Uri.fromFile(writeTypz())
+    fun appliesAndRemembersFontSize() {
+        val uri = Uri.fromFile(writeInputsBook())
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading 10pt full-color one-page false")
+        // The font size leaves the page size as it was.
+        waitForDocument(laidOut(400))
+
+        openSettings()
+        compose.onNodeWithText("Font size: 10 pt").assertExists()
+        compose.onNodeWithContentDescription("Font size").performSemanticsAction(SemanticsActions.SetProgress) { it(13f) }
+        compose.onNodeWithText("Font size: 13 pt").assertExists()
+        waitForDocument("; reading 13pt full-color one-page false")
+        waitForDocument(laidOut(400))
+        assertEquals(13, ReaderSettings(context).baseFontSizePt)
+    }
+
+    @Test
+    fun startsAtTheRememberedSettings() {
+        ReaderSettings(context).readingOptions = ReadingOptions(8, grayscale = true, skipOptionalOrnaments = true)
+        val uri = Uri.fromFile(writeInputsBook())
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading 8pt grayscale one-page true")
+    }
+
+    @Test
+    fun appliesAndRemembersColorModeAndOrnaments() {
+        val uri = Uri.fromFile(writeInputsBook())
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading 10pt full-color one-page false")
+
+        openSettings()
+        compose.onNodeWithText("Grayscale").performClick()
+        waitForDocument("; reading 10pt grayscale one-page false")
+        compose.onNodeWithText("Skip optional ornaments").performClick()
+        waitForDocument("; reading 10pt grayscale one-page true")
+        assertEquals(ReadingOptions(10, grayscale = true, skipOptionalOrnaments = true), ReaderSettings(context).readingOptions)
+
+        compose.onNodeWithText("Grayscale").performClick()
+        waitForDocument("; reading 10pt full-color one-page true")
+    }
+
+    @Test
+    fun showsDocumentsWithPagesOfAnotherSizeAsAnError() {
+        val uri = Uri.fromFile(writeTypz(mainTyp = "// ebook-page-width is ignored here\n#set page(width: 100pt, height: 150pt)\nHello"))
         compose.setContent {
             Box(Modifier.width(400.dp)) { TypzViewer(initialUri = uri) }
         }
-        waitForDocument(laidOut(400, textSizePercent = 120))
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodesWithText("Page 1 is 100.00 × 150.00 pt, but every page must be", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Typst document").assertDoesNotExist()
+    }
+
+    @Test
+    fun turnsThePagesOfBooksBoundOnTheRightFromRightToLeft() {
+        val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(300)" }
+        val uri = Uri.fromFile(writeTypz(mainTyp = chapters, tool = "binding = \"right\"\n"))
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading Chapter 1")
+        showBars()
+        compose.onNodeWithText("Page 1 of", substring = true).assertIsDisplayed()
+
+        // The slider still goes by pages, and the view follows it to them and back.
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it(2f)
+        }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("Page 3 of", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Book contents").performClick()
+        compose.onNodeWithText("Chapter 3").performClick()
+        waitForDocument("; reading Chapter 3")
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it(0f)
+        }
+        waitForDocument("; reading Chapter 1")
     }
 
     @Test
@@ -441,8 +514,9 @@ class TypzViewerTest {
         compose.setContent {
             Box(Modifier.width(400.dp)) { TypzViewer(initialUri = uri) }
         }
+        // Line 4: writeTypz puts the page setup above it.
         compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("main.typ:3:2: unknown variable", substring = true)
+            compose.onAllNodesWithText("main.typ:4:2: unknown variable", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Typst errors:", substring = true).assertExists()
@@ -609,5 +683,14 @@ class TypzViewerTest {
         // state comes back, and the viewer must reopen and recompile the document.
         restoration.emulateSavedInstanceStateRestore()
         waitForDocument(laidOut(400))
+    }
+
+    private companion object {
+        /** Sets every page to the size the reader asks for. */
+        const val PAGE_SETUP =
+            """#set page(width: eval(sys.inputs.at("ebook-page-width")), height: eval(sys.inputs.at("ebook-page-height")))"""
+
+        /** Sets the body text to the size the reader asks for. */
+        const val BASE_FONT_SIZE_SETUP = """#set text(size: eval(sys.inputs.at("ebook-base-font-size")))"""
     }
 }

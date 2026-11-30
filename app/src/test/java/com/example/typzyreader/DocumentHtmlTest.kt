@@ -18,33 +18,24 @@ class DocumentHtmlTest {
 
     @Test
     fun sizesPagesInCssPixels() {
-        // 300pt = 400 CSS px; scaled down if the view is narrower, never up.
+        // 300pt = 400 CSS px, the view's width, which every page has.
         val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), dark = false, mode = PageMode.SCROLLED)
-        assertTrue(html, html.contains("width: min(100%, 400.000px); aspect-ratio: 300.000 / 41.500"))
+        assertTrue(html, html.contains("width: 400.000px; aspect-ratio: 300.000 / 41.500"))
     }
 
     @Test
-    fun sizesPagesForTheTextSize() {
+    fun sizesPagesForTheScreen() {
         // At 0.5pt per CSS px, a 200pt page is 400 CSS px wide.
         val html = DocumentHtml.build(TypstDocument(listOf(page(200f, 40f, "a")), ""), dark = false, mode = PageMode.SCROLLED, ptPerCssPx = 0.5f)
-        assertTrue(html, html.contains("width: min(100%, 400.000px); aspect-ratio: 200.000 / 40.000"))
+        assertTrue(html, html.contains("width: 400.000px; aspect-ratio: 200.000 / 40.000"))
     }
 
     @Test
     fun findsSectionsBelowThePagesAboveThem() {
         val document = TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 60f, "b")), "")
-        // In a 400 CSS px view at 0.75pt per CSS px: 40pt and 30pt make 70pt, or 93.33 CSS px,
-        // plus the gap between the pages.
-        val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 400f, 0.75f)
+        // At 0.75pt per CSS px: 40pt and 30pt make 70pt, or 93.33 CSS px, plus the gap between the pages.
+        val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 0.75f)
         assertEquals(105.33f, top, 0.01f)
-    }
-
-    @Test
-    fun findsSectionsOnPagesScaledDownToFit() {
-        // A 600pt page in a 400 CSS px view is at 2/3 CSS px per point.
-        val document = TypstDocument(listOf(page(600f, 60f, "a"), page(600f, 60f, "b")), "")
-        val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 400f, 0.75f)
-        assertEquals(60f + 12f, top, 0.01f)
     }
 
     // Sections starting 100, 600 and 1100 CSS px down, in an 800 px view with a 64 px toolbar.
@@ -75,6 +66,35 @@ class DocumentHtmlTest {
         assertEquals(2, current(700f, atEnd = true))
         // At the end, but the last section starts below the screen: the usual rule.
         assertEquals(1, DocumentHtml.currentSection(listOf(100f, 600f, 5000f), 700f, 800f, 64f, atEnd = true))
+    }
+
+    @Test
+    fun mirrorsSpreadsOfBooksBoundOnTheRight() {
+        // The first page alone on the left, then pairs with the odd pages on the left.
+        val right = Binding.RIGHT
+        assertEquals(listOf(listOf(0, null), listOf(2, 1), listOf(null, 3)), DocumentHtml.screens(4, PageMode.SPREAD, right))
+        assertEquals(listOf(listOf(0), listOf(1)), DocumentHtml.screens(2, PageMode.SINGLE, right))
+        // Which pages are on which screen doesn't change.
+        assertEquals(
+            DocumentHtml.screens(5, PageMode.SPREAD).map { it.filterNotNull().toSet() },
+            DocumentHtml.screens(5, PageMode.SPREAD, right).map { it.filterNotNull().toSet() },
+        )
+    }
+
+    @Test
+    fun runsTheScreensOfBooksBoundOnTheRightFromRightToLeft() {
+        val document = TypstDocument(listOf(page(300f, 600f, "a"), page(300f, 600f, "b"), page(300f, 600f, "c")), "")
+        val html = DocumentHtml.build(document, dark = false, mode = PageMode.SPREAD, binding = Binding.RIGHT)
+        // The last screen (b, c) comes first on the page, mirrored: c on the left of b. Page a,
+        // alone on the first screen, is rightmost, on the left of a blank slot.
+        assertTrue(html.indexOf("id=%22c%22") < html.indexOf("id=%22b%22") && html.indexOf("id=%22b%22") < html.indexOf("id=%22a%22"))
+        // Page a ends the last spread on the page, with the blank slot after it, on the right.
+        assertTrue(html, html.endsWith("</div></div></div><div class=\"slot\"></div></div>\n</body></html>"))
+        val single = DocumentHtml.build(document, dark = false, mode = PageMode.SINGLE, binding = Binding.RIGHT)
+        assertTrue(single.indexOf("id=%22c%22") < single.indexOf("id=%22b%22") && single.indexOf("id=%22b%22") < single.indexOf("id=%22a%22"))
+        // Scrolled pages read top to bottom either way.
+        val scrolled = DocumentHtml.build(document, dark = false, mode = PageMode.SCROLLED, binding = Binding.RIGHT)
+        assertTrue(scrolled.indexOf("id=%22a%22") < scrolled.indexOf("id=%22b%22"))
     }
 
     @Test
@@ -123,9 +143,9 @@ class DocumentHtmlTest {
         val document = TypstDocument(listOf(page(300f, 424f, "a"), page(300f, 424f, "b")), "")
         val html = DocumentHtml.build(document, dark = false, mode = PageMode.SCROLLED)
         assertTrue(html, html.contains(".page { margin: 0 auto 12px; }\n.page:last-child { margin-bottom: 0; }"))
-        assertTrue(html, html.contains("width: min(100%, 400.000px)"))
+        assertTrue(html, html.contains("width: 400.000px"))
         // Sections below the first page are lower by the gap above them.
-        val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 400f, 0.75f)
+        val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 0.75f)
         assertEquals(424f * 4 / 3 + 12f + 40f, top, 0.01f)
     }
 
@@ -157,6 +177,8 @@ class DocumentHtmlTest {
     fun labelsPositions() {
         assertEquals("Page 3 of 12", DocumentHtml.pagesLabel(listOf(2), 12))
         assertEquals("Pages 2–3 of 12", DocumentHtml.pagesLabel(listOf(1, 2), 12))
+        // A mirrored spread shows them the other way round.
+        assertEquals("Pages 2–3 of 12", DocumentHtml.pagesLabel(listOf(2, 1), 12))
         assertEquals("", DocumentHtml.pagesLabel(emptyList(), 12))
     }
 
@@ -165,10 +187,10 @@ class DocumentHtmlTest {
         // Pages 400 CSS px tall at 0.75pt per px (300pt), with 12 px gaps.
         val document = TypstDocument(List(3) { page(300f, 300f, "p$it") }, "")
         val layout = ViewLayout(300f, 0.75f, 300f, PageMode.SCROLLED)
-        assertEquals(0, DocumentHtml.pageAt(document, layout, 400f, 0f))
-        assertEquals(0, DocumentHtml.pageAt(document, layout, 400f, 410f))
-        assertEquals(1, DocumentHtml.pageAt(document, layout, 400f, 412f))
-        assertEquals(2, DocumentHtml.pageAt(document, layout, 400f, 2000f))
+        assertEquals(0, DocumentHtml.pageAt(document, layout, 0f))
+        assertEquals(0, DocumentHtml.pageAt(document, layout, 410f))
+        assertEquals(1, DocumentHtml.pageAt(document, layout, 412f))
+        assertEquals(2, DocumentHtml.pageAt(document, layout, 2000f))
     }
 
     @Test
@@ -210,19 +232,12 @@ class DocumentHtmlTest {
             listOf(page(300f, 600f, "a"), page(300f, 600f, "b"), page(300f, 600f, "c")), "", null,
             listOf(TypstSection("One", 0, 0f), TypstSection("Two", 1, 300f)),
         )
-        val bounds = DocumentHtml.sectionBounds(document, ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE), 400f)
+        val bounds = DocumentHtml.sectionBounds(document, ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE))
         assertEquals(listOf(0f, 1.5f), bounds.starts)
         assertEquals(3f, bounds.end, 0f)
         // The second spread starts at page 1.
         assertEquals(1, DocumentHtml.firstPageOnScreen(1, PageMode.SPREAD))
         assertEquals(0, DocumentHtml.firstPageOnScreen(0, PageMode.SPREAD))
-    }
-
-    @Test
-    fun scalesWidePagesDownToFit() {
-        // E.g. an A4 document laid out for print.
-        val html = DocumentHtml.build(TypstDocument(listOf(page(595.28f, 841.89f, "a")), ""), dark = false, mode = PageMode.SCROLLED)
-        assertTrue(html, html.contains("width: min(100%, 793.707px); aspect-ratio: 595.280 / 841.890"))
     }
 
     @Test

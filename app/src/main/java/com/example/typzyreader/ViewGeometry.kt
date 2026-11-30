@@ -20,14 +20,18 @@ enum class PageMode {
 /**
  * How documents are laid out for the view: the page width and height in Typst points offered to
  * documents (see [TypstBundle.compile]), how many of those points one CSS px shows (see
- * [DocumentHtml]), and how the pages are shown.
+ * [DocumentHtml]), how the pages are shown, and the reader's [options] they're compiled with.
  */
 data class ViewLayout(
     val widthPt: Float,
     val ptPerCssPx: Float,
     val heightPt: Float,
     val mode: PageMode,
-)
+    val options: ReadingOptions = ReadingOptions(),
+) {
+    /** Whether documents are told they're shown two pages at a time (`ebook-layout`). */
+    val twoPage: Boolean get() = mode == PageMode.SPREAD
+}
 
 /** Geometry offered to documents, derived from the document view's size and the screen. */
 object ViewGeometry {
@@ -44,12 +48,19 @@ object ViewGeometry {
      * The layout for a book in a view [widthPx] by [heightPx] pixels, on a screen of [dpi] and
      * [verticalDpi] physical pixels per inch across and down. A view narrower than 0.8 times its
      * height shows one page at a time; a wider one scrolls pages if it's at most 9 cm tall, and
-     * shows two-page spreads otherwise. Rounding to whole
-     * dp keeps sub-pixel layout jitter from triggering recompiles. See [ptPerCssPx] for the other
-     * parameters.
+     * shows two-page spreads otherwise. Pages are shown at their printed size, so the reader's
+     * [options] (the base font size above all) set how large things look. Rounding to whole dp
+     * keeps sub-pixel layout jitter from triggering recompiles. See [ptPerCssPx] for [density].
      */
-    fun bookLayout(widthPx: Int, heightPx: Int, density: Float, dpi: Float, verticalDpi: Float, scale: Float): ViewLayout {
-        val ptPerCssPx = ptPerCssPx(density, dpi, scale)
+    fun bookLayout(
+        widthPx: Int,
+        heightPx: Int,
+        density: Float,
+        dpi: Float,
+        verticalDpi: Float,
+        options: ReadingOptions = ReadingOptions(),
+    ): ViewLayout {
+        val ptPerCssPx = ptPerCssPx(density, dpi)
         val widthPt = (widthPx / density).roundToInt() * ptPerCssPx
         val heightPt = (heightPx / density).roundToInt() * ptPerCssPx
         val heightCm = heightPx / verticalDpi * 2.54f
@@ -58,15 +69,15 @@ object ViewGeometry {
             heightCm <= SCROLLED_MAX_HEIGHT_CM -> Triple(widthPt, widthPt * SCROLLED_PAGE_ASPECT, PageMode.SCROLLED)
             else -> Triple(widthPt / 2, heightPt, PageMode.SPREAD)
         }
-        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode)
+        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode, options)
     }
 
     /**
-     * Typst points per CSS px, such that a document appears at [scale] times its printed size on
-     * a screen of [dpi] physical pixels per inch. A WebView with a `device-width` viewport has 1
-     * CSS px per dp, which is [density] pixels, or [density] / [dpi] inches, and an inch is 72pt.
+     * Typst points per CSS px, such that a document appears at its printed size on a screen of
+     * [dpi] physical pixels per inch. A WebView with a `device-width` viewport has 1 CSS px per
+     * dp, which is [density] pixels, or [density] / [dpi] inches, and an inch is 72pt.
      */
-    fun ptPerCssPx(density: Float, dpi: Float, scale: Float): Float = 72f * density / (dpi * scale)
+    fun ptPerCssPx(density: Float, dpi: Float): Float = 72f * density / dpi
 
     /**
      * The screen's physical pixels per inch: [xdpi] as the device reports it (or its ydpi, for

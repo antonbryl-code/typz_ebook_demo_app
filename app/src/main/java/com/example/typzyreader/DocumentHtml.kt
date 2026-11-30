@@ -29,13 +29,14 @@ class SectionBounds(val starts: List<Float>, val end: Float) {
  * Builds the page shown in the document WebView: the page SVGs inlined, in one of the
  * [PageMode]s.
  *
- * The viewport is `device-width`, so 1 CSS px = 1 dp, showing however many points the text size
- * calls for (see [ViewGeometry]).
+ * The viewport is `device-width`, so 1 CSS px = 1 dp, showing pages at their printed size (see
+ * [ViewGeometry]). Documents are only shown once every page is the size they were compiled for
+ * (see [TypstDocument.pageSizeProblem]), so pages fill their place exactly.
  *
- * In [PageMode.SCROLLED], pages are stacked vertically with gaps between them. Pages wider than
- * the view are scaled down to fit; narrower ones keep their size and are centered. In the
- * swiped modes, pages sit side by side, one or two to a screen, and the page itself scrolls
- * sideways a whole screen at a time (CSS scroll snapping, so no JavaScript is needed).
+ * In [PageMode.SCROLLED], pages are stacked vertically with gaps between them. In the swiped
+ * modes, pages sit side by side, one or two to a screen, and the page itself scrolls sideways a
+ * whole screen at a time (CSS scroll snapping, so no JavaScript is needed). A book bound on the
+ * right reads from right to left: its screens run that way, and its spreads are mirrored.
  */
 object DocumentHtml {
     /**
@@ -53,7 +54,8 @@ object DocumentHtml {
      * derives from the app's XML theme instead of the system's dark mode. [topPaddingPx] keeps
      * the top of the document clear of a toolbar laid over the view. In [PageMode.SCROLLED],
      * [ptPerCssPx] sets the size pages appear at; the default is CSS's own 96 px per 72pt. In the
-     * swiped [mode]s, pages are sized to fit their place on screen instead.
+     * swiped [mode]s, pages are sized to fill their place on screen instead, and the [binding]
+     * sets which way they run.
      */
     fun build(
         document: TypstDocument,
@@ -62,8 +64,9 @@ object DocumentHtml {
         topPaddingPx: Int = 0,
         ptPerCssPx: Float = 0.75f,
         bottomPaddingPx: Int = 0,
+        binding: Binding = Binding.LEFT,
     ): String = if (mode.swiped) {
-        buildSwiped(document, dark, mode)
+        buildSwiped(document, dark, mode, binding)
     } else {
         buildScrolled(document, dark, topPaddingPx, bottomPaddingPx, ptPerCssPx)
     }
@@ -81,14 +84,14 @@ object DocumentHtml {
               .page:last-child { margin-bottom: 0; }
         """, background(dark))
         for (page in document.pages) {
-            // Typst sizes pages in pt; the aspect ratio keeps scaled-down pages proportional.
-            appendPage(page, "min(100%, ${css(page.widthPt / ptPerCssPx)}px)")
+            // Typst sizes pages in pt; every page is as wide as the view.
+            appendPage(page, "${css(page.widthPt / ptPerCssPx)}px")
             append("\n")
         }
         append("</body></html>")
     }
 
-    private fun buildSwiped(document: TypstDocument, dark: Boolean, mode: PageMode): String = buildString {
+    private fun buildSwiped(document: TypstDocument, dark: Boolean, mode: PageMode, binding: Binding): String = buildString {
         appendHead(dark, """
               /* The page itself scrolls sideways, so the WebView reports the scroll position. */
               html { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; }
@@ -104,13 +107,15 @@ object DocumentHtml {
               .spread > .slot:last-child:not(:first-child) { justify-content: flex-start; }
               .page { flex: none; }
         """, background(dark))
-        for (screen in screens(document.pages.size, mode)) {
+        val screens = screens(document.pages.size, mode, binding)
+        // Left to right on the page: the first screen leftmost, or rightmost if bound on the right.
+        for (screen in if (binding == Binding.RIGHT) screens.asReversed() else screens) {
             append("<div class=\"spread\">")
             for (index in screen) {
                 append("<div class=\"slot\">")
                 if (index != null) {
                     val page = document.pages[index]
-                    // As large as fits the slot, which documents are compiled to fill exactly.
+                    // As large as fits the slot, which every page is the size of.
                     appendPage(page, "min(100%, calc(100vh * ${css(page.widthPt)} / ${css(page.heightPt)}))")
                 }
                 append("</div>")
@@ -214,12 +219,15 @@ object DocumentHtml {
     private fun background(dark: Boolean) = if (dark) "#202124" else "#e8e8e8"
 
     /**
-     * The pages on each screen of a swiped [mode], by index; null leaves a slot blank. A spread
-     * starts like a book block: the first page alone on the right, then pairs.
+     * The pages on each screen of a swiped [mode], screens in reading order and each one's pages
+     * from left to right, by index; null leaves a slot blank. A spread starts like a book block:
+     * bound on the left, the first page alone on the right, then pairs with the even pages (the
+     * odd indices) on the left; bound on the right, all mirrored.
      */
-    fun screens(pageCount: Int, mode: PageMode): List<List<Int?>> = when (mode) {
+    fun screens(pageCount: Int, mode: PageMode, binding: Binding = Binding.LEFT): List<List<Int?>> = when (mode) {
         PageMode.SPREAD -> (0..(pageCount / 2)).map { screen ->
-            listOf(2 * screen - 1, 2 * screen).map { it.takeIf { index -> index in 0 until pageCount } }
+            val pages = listOf(2 * screen - 1, 2 * screen).map { it.takeIf { index -> index in 0 until pageCount } }
+            if (binding == Binding.RIGHT) pages.asReversed() else pages
         }.filter { screen -> screen.any { it != null } }
         else -> (0 until pageCount).map { listOf(it) }
     }
@@ -238,16 +246,16 @@ object DocumentHtml {
     }
 
     /** The page at the top of the view when it's scrolled [scrollTopCssPx] down (not swiped). */
-    fun pageAt(document: TypstDocument, layout: ViewLayout, viewWidthCssPx: Float, scrollTopCssPx: Float): Int {
-        fun top(page: Int) = sectionTopPx(document, TypstSection("", page, 0f), viewWidthCssPx, layout.ptPerCssPx)
+    fun pageAt(document: TypstDocument, layout: ViewLayout, scrollTopCssPx: Float): Int {
+        fun top(page: Int) = sectionTopPx(document, TypstSection("", page, 0f), layout.ptPerCssPx)
         return document.pages.indices.lastOrNull { top(it) <= scrollTopCssPx + 1f } ?: 0
     }
 
-    /** E.g. "Page 3 of 12", or "Pages 2–3 of 12" for a spread; empty for no [pages]. */
+    /** E.g. "Page 3 of 12", or "Pages 2–3 of 12" for a spread (either way round); empty for no [pages]. */
     fun pagesLabel(pages: List<Int>, pageCount: Int): String = when (pages.size) {
         0 -> ""
         1 -> "Page ${pages[0] + 1} of $pageCount"
-        else -> "Pages ${pages.first() + 1}\u2013${pages.last() + 1} of $pageCount"
+        else -> "Pages ${pages.min() + 1}\u2013${pages.max() + 1} of $pageCount"
     }
 
     /**
@@ -259,9 +267,9 @@ object DocumentHtml {
     /**
      * Where the sections of [document] start in [layout], and where it ends, in the units its
      * position is measured in: CSS px from the top of the first page when scrolled, pages (with
-     * fractions for how far down one) when swiped. The view is [viewWidthCssPx] wide.
+     * fractions for how far down one) when swiped.
      */
-    fun sectionBounds(document: TypstDocument, layout: ViewLayout, viewWidthCssPx: Float): SectionBounds {
+    fun sectionBounds(document: TypstDocument, layout: ViewLayout): SectionBounds {
         if (layout.mode.swiped) {
             val starts = document.sections.map { section ->
                 val pageHeight = document.pages.getOrNull(section.pageIndex)?.heightPt ?: 1f
@@ -269,7 +277,7 @@ object DocumentHtml {
             }
             return SectionBounds(starts, document.pages.size.toFloat())
         }
-        fun top(section: TypstSection) = sectionTopPx(document, section, viewWidthCssPx, layout.ptPerCssPx)
+        fun top(section: TypstSection) = sectionTopPx(document, section, layout.ptPerCssPx)
         return SectionBounds(document.sections.map(::top), top(TypstSection("", document.pages.size, 0f)))
     }
 
@@ -288,18 +296,15 @@ object DocumentHtml {
     }
 
     /**
-     * How far below the first page's top [section] starts, in CSS px at no zoom, for a view
-     * [viewWidthCssPx] wide, in [PageMode.SCROLLED]. Follows the page sizes that [build] asks for
-     * with the same arguments.
+     * How far below the first page's top [section] starts, in CSS px at no zoom, in
+     * [PageMode.SCROLLED]. Follows the page sizes that [build] asks for with the same [ptPerCssPx].
      */
-    fun sectionTopPx(document: TypstDocument, section: TypstSection, viewWidthCssPx: Float, ptPerCssPx: Float): Float {
+    fun sectionTopPx(document: TypstDocument, section: TypstSection, ptPerCssPx: Float): Float {
         val gap = BOOK_PAGE_GAP_PX.toFloat()
-        // The width a page ends up at sets the scale of everything on it.
-        fun cssPxPerPt(page: TypstPage) = minOf(viewWidthCssPx, page.widthPt / ptPerCssPx) / page.widthPt
         val above = document.pages.take(section.pageIndex)
-        val pagesAbove = above.sumOf { (it.heightPt * cssPxPerPt(it)).toDouble() }.toFloat() + above.size * gap
-        val page = document.pages.getOrNull(section.pageIndex) ?: return pagesAbove
-        return pagesAbove + section.yPt * cssPxPerPt(page)
+        val pagesAbove = above.sumOf { (it.heightPt / ptPerCssPx).toDouble() }.toFloat() + above.size * gap
+        if (section.pageIndex !in document.pages.indices) return pagesAbove
+        return pagesAbove + section.yPt / ptPerCssPx
     }
 
     /**

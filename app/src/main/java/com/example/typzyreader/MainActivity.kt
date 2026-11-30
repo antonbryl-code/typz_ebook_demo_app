@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +56,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,9 +65,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -81,14 +83,17 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.typzyreader.ui.theme.TypzyReaderTheme
 import kotlinx.coroutines.Dispatchers
@@ -187,12 +192,12 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
     val settings = remember { ReaderSettings(context) }
     val recents = remember { RecentFiles(context) }
     var recentFiles by remember { mutableStateOf(recents.files) }
-    var textSizePercent by remember { mutableIntStateOf(settings.textSizePercent) }
+    var readingOptions by remember { mutableStateOf(settings.readingOptions) }
     val layout = viewSize?.let { size ->
         val metrics = context.resources.displayMetrics
         val dpi = ViewGeometry.physicalDpi(metrics.xdpi, metrics.densityDpi)
         val verticalDpi = ViewGeometry.physicalDpi(metrics.ydpi, metrics.densityDpi)
-        ViewGeometry.bookLayout(size.width, size.height, density, dpi, verticalDpi, textSizePercent / 100f)
+        ViewGeometry.bookLayout(size.width, size.height, density, dpi, verticalDpi, readingOptions)
     }
     var content by remember { mutableStateOf<ViewerContent>(ViewerContent.Loading) }
     var recompiling by remember { mutableStateOf(false) }
@@ -385,6 +390,7 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
                         is ViewerContent.Document -> DocumentView(
                             document = shown.document,
                             layout = shown.layout,
+                            binding = bundle?.binding ?: Binding.LEFT,
                             // Laid out for another size (or text size) until the recompile is done.
                             stale = layout != null && layout != shown.layout,
                             onShowingChange = { documentShowing = it },
@@ -483,9 +489,13 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
                     // Slides in and out with the toolbar: the same share of each is on screen.
                     val limit = barState.heightOffsetLimit
                     val barShown = if (limit < 0f && limit > -Float.MAX_VALUE) 1f - barState.heightOffset / limit else 1f
+                    // Page turns run right to left in a book bound on the right, and so does its slider.
+                    val rightToLeft = bundle?.binding == Binding.RIGHT &&
+                        (content as? ViewerContent.Document)?.layout?.mode?.swiped == true
                     PositionBar(
                         progress = shownProgress,
                         shownFraction = barShown,
+                        rightToLeft = rightToLeft,
                         onSlide = {
                             sliding = true
                             slides.tryEmit(it)
@@ -523,10 +533,10 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
     }
     if (showSettings) {
         SettingsDialog(
-            textSizePercent = textSizePercent,
-            onTextSizeChange = {
-                textSizePercent = it
-                settings.textSizePercent = it
+            options = readingOptions,
+            onOptionsChange = {
+                readingOptions = it
+                settings.readingOptions = it
             },
             onDismiss = { showSettings = false },
         )
@@ -536,8 +546,8 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
 /** The app's settings. An open document follows them right away. */
 @Composable
 private fun SettingsDialog(
-    textSizePercent: Int,
-    onTextSizeChange: (Int) -> Unit,
+    options: ReadingOptions,
+    onOptionsChange: (ReadingOptions) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -546,22 +556,49 @@ private fun SettingsDialog(
         title = { Text("Settings") },
         text = {
             Column {
-                Text("Text size: $textSizePercent%")
+                Text("Font size: ${options.baseFontSizePt} pt")
                 Slider(
-                    value = textSizePercent.toFloat(),
-                    onValueChange = { onTextSizeChange(ReaderSettings.nearestTextSize(it.roundToInt())) },
-                    valueRange = ReaderSettings.MIN_TEXT_SIZE.toFloat()..ReaderSettings.MAX_TEXT_SIZE.toFloat(),
-                    // The positions between the two ends.
-                    steps = (ReaderSettings.MAX_TEXT_SIZE - ReaderSettings.MIN_TEXT_SIZE) / ReaderSettings.TEXT_SIZE_STEP - 1,
-                    modifier = Modifier.semantics { contentDescription = "Text size" },
+                    value = options.baseFontSizePt.toFloat(),
+                    onValueChange = {
+                        val pt = ReaderSettings.validBaseFontSize(it.roundToInt())
+                        if (pt != options.baseFontSizePt) onOptionsChange(options.copy(baseFontSizePt = pt))
+                    },
+                    valueRange = ReadingOptions.MIN_BASE_FONT_SIZE_PT.toFloat()..ReadingOptions.MAX_BASE_FONT_SIZE_PT.toFloat(),
+                    // The positions between the two ends, a point apart.
+                    steps = ReadingOptions.MAX_BASE_FONT_SIZE_PT - ReadingOptions.MIN_BASE_FONT_SIZE_PT - 1,
+                    modifier = Modifier.semantics { contentDescription = "Font size" },
                 )
                 Text(
-                    text = "Scales the whole document, images included. 100% matches its printed size.",
+                    text = "The size of the body text. Books choose the sizes of headings and the rest.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(16.dp))
+                SettingSwitch("Grayscale", options.grayscale) { onOptionsChange(options.copy(grayscale = it)) }
+                SettingSwitch("Skip optional ornaments", options.skipOptionalOrnaments) {
+                    onOptionsChange(options.copy(skipOptionalOrnaments = it))
+                }
+                Text(
+                    text = "Books that support these follow them; others look the same either way.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         },
     )
+}
+
+/** A setting turned on or off with a switch, labelled [label]; the whole row toggles it. */
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 4.dp),
+    ) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
+    }
 }
 
 /**
@@ -574,6 +611,7 @@ private fun SettingsDialog(
 private fun PositionBar(
     progress: DocumentProgress,
     shownFraction: Float,
+    rightToLeft: Boolean,
     onSlide: (Float) -> Unit,
     onSlideEnd: () -> Unit,
     modifier: Modifier = Modifier,
@@ -600,22 +638,26 @@ private fun PositionBar(
         ) {
             Text(progress.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Spacer(Modifier.width(16.dp))
-            Slider(
-                value = dragged ?: progress.value,
-                onValueChange = {
-                    dragged = it
-                    onSlide(it)
-                },
-                onValueChangeFinished = {
-                    dragged = null
-                    onSlideEnd()
-                },
-                valueRange = 0f..maxOf(progress.max, 0.001f),
-                enabled = progress.max > 0f,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { contentDescription = "Position in document" },
-            )
+            // A right-to-left slider starts at its right end.
+            val direction = if (rightToLeft) LayoutDirection.Rtl else LocalLayoutDirection.current
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                Slider(
+                    value = dragged ?: progress.value,
+                    onValueChange = {
+                        dragged = it
+                        onSlide(it)
+                    },
+                    onValueChangeFinished = {
+                        dragged = null
+                        onSlideEnd()
+                    },
+                    valueRange = 0f..maxOf(progress.max, 0.001f),
+                    enabled = progress.max > 0f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { contentDescription = "Position in document" },
+                )
+            }
         }
     }
 }
@@ -824,10 +866,9 @@ private fun requiredFonts(contents: TypzContents, fonts: GoogleFonts): List<Byte
         }
 
 private fun compile(bundle: TypstBundle, layout: ViewLayout): ViewerContent = try {
-    ViewerContent.Document(
-        bundle.compile(layout.widthPt, layout.heightPt, TypstUniverse),
-        layout,
-    )
+    val document = bundle.compile(layout.widthPt, layout.heightPt, layout.options, layout.twoPage, TypstUniverse)
+    val problem = document.pageSizeProblem(layout.widthPt, layout.heightPt)
+    if (problem == null) ViewerContent.Document(document, layout) else ViewerContent.Message("Error: $problem")
 } catch (e: TypstCompileException) {
     ViewerContent.Message("Typst errors:\n${e.message}")
 } catch (e: Exception) {

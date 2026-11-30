@@ -1,41 +1,55 @@
 package com.example.typzyreader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ViewGeometryTest {
     @Test
-    fun scalesToPhysicalSize() {
-        // A Pixel 10a: at 100%, a CSS px is 2.625 of its 428.625 pixels per inch, or 0.441pt.
-        assertEquals(0.441f, ViewGeometry.ptPerCssPx(2.625f, 428.625f, 1f), 0.001f)
-        // At half the size, the same CSS px shows twice the points.
-        assertEquals(0.882f, ViewGeometry.ptPerCssPx(2.625f, 428.625f, 0.5f), 0.001f)
+    fun showsPagesAtTheirPrintedSize() {
+        // A Pixel 10a: a CSS px is 2.625 of its 428.625 pixels per inch, or 0.441pt.
+        assertEquals(0.441f, ViewGeometry.ptPerCssPx(2.625f, 428.625f), 0.001f)
     }
 
     @Test
     fun laysOutWholeDpInPoints() {
         // 400 x 800 px at 1x and 96 dpi: 400 x 800 dp, the CSS reference of 0.75pt each.
-        assertEquals(ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE), ViewGeometry.bookLayout(400, 800, 1f, 96f, 96f, 1f))
-        // Larger text leaves documents fewer points to lay out in.
-        assertEquals(ViewLayout(150f, 0.375f, 300f, PageMode.SINGLE), ViewGeometry.bookLayout(400, 800, 1f, 96f, 96f, 2f))
+        assertEquals(ViewLayout(300f, 0.75f, 600f, PageMode.SINGLE), ViewGeometry.bookLayout(400, 800, 1f, 96f, 96f))
     }
 
     @Test
-    fun fillsTheViewAtAnyScale() {
-        // Compiled width over points per CSS px is the view's 411 dp, whatever the scale.
-        for (scale in listOf(0.6f, 0.8f, 1f, 1.2f)) {
-            val layout = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f, scale)
-            assertEquals(411f, layout.widthPt / layout.ptPerCssPx, 0.001f)
-        }
+    fun fillsTheView() {
+        // Compiled width over points per CSS px is the view's 411 dp.
+        val layout = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f)
+        assertEquals(411f, layout.widthPt / layout.ptPerCssPx, 0.001f)
+    }
+
+    @Test
+    fun carriesTheReadingOptionsWithoutChangingThePageSize() {
+        val options = ReadingOptions(baseFontSizePt = 13, grayscale = true, skipOptionalOrnaments = true)
+        val plain = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f)
+        val chosen = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f, options)
+        assertEquals(options, chosen.options)
+        assertEquals(plain.copy(options = options), chosen)
+        // So a change of options is a new layout, compiled anew.
+        assertNotEquals(plain, chosen)
     }
 
     @Test
     fun ignoresSubDpChanges() {
         // 1080 px at 2.625x is 411.43 dp and 1079 px is 411.05 dp, both 411 dp.
-        fun layout(widthPx: Int, scale: Float) = ViewGeometry.bookLayout(widthPx, 2152, 2.625f, 428.625f, 424.6f, scale)
-        assertEquals(layout(1080, 0.8f), layout(1079, 0.8f))
-        assertNotEquals(layout(1080, 0.8f), layout(1080, 0.9f))
+        fun layout(widthPx: Int) = ViewGeometry.bookLayout(widthPx, 2152, 2.625f, 428.625f, 424.6f)
+        assertEquals(layout(1080), layout(1079))
+        assertNotEquals(layout(1080), layout(1070))
+    }
+
+    @Test
+    fun tellsDocumentsAboutSpreads() {
+        assertTrue(ViewGeometry.bookLayout(2560, 1504, 2f, 274f, 274f).twoPage)
+        assertFalse(ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f).twoPage)
+        assertFalse(ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f).twoPage)
     }
 
     @Test
@@ -51,7 +65,7 @@ class ViewGeometryTest {
     @Test
     fun showsBooksAPageAtATimeOnNarrowViews() {
         // A phone held upright: 411 x 820 dp, narrower than 0.8 of its height.
-        val layout = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f, 1f)
+        val layout = ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f)
         assertEquals(PageMode.SINGLE, layout.mode)
         assertEquals(411 * layout.ptPerCssPx, layout.widthPt, 0.01f)
         assertEquals(820 * layout.ptPerCssPx, layout.heightPt, 0.01f)
@@ -60,7 +74,7 @@ class ViewGeometryTest {
     @Test
     fun scrollsBooksOnWideButShortViews() {
         // The same phone on its side: 6.3 cm tall, so pages as wide as the view and √2 times as tall.
-        val layout = ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f, 1f)
+        val layout = ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f)
         assertEquals(PageMode.SCROLLED, layout.mode)
         assertEquals(820 * layout.ptPerCssPx, layout.widthPt, 0.01f)
         assertEquals(layout.widthPt * 1.414f, layout.heightPt, 0.01f)
@@ -69,7 +83,7 @@ class ViewGeometryTest {
     @Test
     fun showsSpreadsOnWideAndTallViews() {
         // A tablet on its side: 1280 x 752 dp at 2x and 274 dpi, 13.9 cm tall.
-        val layout = ViewGeometry.bookLayout(2560, 1504, 2f, 274f, 274f, 1f)
+        val layout = ViewGeometry.bookLayout(2560, 1504, 2f, 274f, 274f)
         assertEquals(PageMode.SPREAD, layout.mode)
         assertEquals(640 * layout.ptPerCssPx, layout.widthPt, 0.01f)
         assertEquals(752 * layout.ptPerCssPx, layout.heightPt, 0.01f)
@@ -78,11 +92,11 @@ class ViewGeometryTest {
     @Test
     fun switchesLayoutsAtTheThresholds() {
         // Exactly 0.8: no longer one page at a time.
-        assertNotEquals(PageMode.SINGLE, ViewGeometry.bookLayout(800, 1000, 1f, 160f, 160f, 1f).mode)
-        assertEquals(PageMode.SINGLE, ViewGeometry.bookLayout(799, 1000, 1f, 160f, 160f, 1f).mode)
+        assertNotEquals(PageMode.SINGLE, ViewGeometry.bookLayout(800, 1000, 1f, 160f, 160f).mode)
+        assertEquals(PageMode.SINGLE, ViewGeometry.bookLayout(799, 1000, 1f, 160f, 160f).mode)
         // 9 cm at 254 dpi is 900 px: still scrolled at 900, spreads above.
-        assertEquals(PageMode.SCROLLED, ViewGeometry.bookLayout(2000, 900, 1f, 254f, 254f, 1f).mode)
-        assertEquals(PageMode.SPREAD, ViewGeometry.bookLayout(2000, 901, 1f, 254f, 254f, 1f).mode)
+        assertEquals(PageMode.SCROLLED, ViewGeometry.bookLayout(2000, 900, 1f, 254f, 254f).mode)
+        assertEquals(PageMode.SPREAD, ViewGeometry.bookLayout(2000, 901, 1f, 254f, 254f).mode)
     }
 
     @Test

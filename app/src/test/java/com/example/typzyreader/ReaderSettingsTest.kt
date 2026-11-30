@@ -5,22 +5,18 @@ import org.junit.Test
 
 class ReaderSettingsTest {
     @Test
-    fun keepsSelectableTextSizes() {
-        for (percent in listOf(60, 70, 80, 90, 100, 110, 120)) {
-            assertEquals(percent, ReaderSettings.nearestTextSize(percent))
-        }
+    fun keepsBaseFontSizesTheFormatAllows() {
+        for (pt in 7..14) assertEquals(pt, ReaderSettings.validBaseFontSize(pt))
     }
 
     @Test
-    fun snapsOtherValuesToTheRange() {
-        assertEquals(60, ReaderSettings.nearestTextSize(0))
-        assertEquals(120, ReaderSettings.nearestTextSize(500))
-        assertEquals(80, ReaderSettings.nearestTextSize(84))
-        assertEquals(90, ReaderSettings.nearestTextSize(85))
+    fun bringsOtherBaseFontSizesIntoTheRange() {
+        assertEquals(7, ReaderSettings.validBaseFontSize(0))
+        assertEquals(14, ReaderSettings.validBaseFontSize(70))
     }
 
     @Test
-    fun defaultsTo70Percent() {
-        assertEquals(70, ReaderSettings.DEFAULT_TEXT_SIZE)
+    fun defaultsTo10ptInFullColorWithOrnaments() {
+        assertEquals(ReadingOptions(10, grayscale = false, skipOptionalOrnaments = false), ReadingOptions())
     }
 }

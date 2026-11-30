@@ -90,13 +90,41 @@ class TypstBundleTest {
     )
 
     @Test
-    fun passesGeometryAsInputs() {
+    fun passesTheSpecifiedInputs() {
         val text = """
             #assert.eq(sys.inputs.at("ebook-page-width"), "300.5pt")
             #assert.eq(sys.inputs.at("ebook-page-height"), "420.5pt")
-            #assert.eq(sys.inputs.keys(), ("ebook-page-width", "ebook-page-height"))
+            #assert.eq(sys.inputs.at("ebook-base-font-size"), "10pt")
+            #assert.eq(sys.inputs.at("ebook-color-mode"), "full-color")
+            #assert.eq(sys.inputs.at("ebook-layout"), "one-page")
+            #assert.eq(sys.inputs.at("ebook-skip-optional-ornaments"), "false")
+            #assert.eq(sys.inputs.keys().len(), 6)
         """.trimIndent()
         open("main.typ" to text).use { it.compile(300.5f, 420.5f) }
+    }
+
+    @Test
+    fun passesTheReadersOptions() {
+        val text = """
+            #assert.eq(sys.inputs.at("ebook-base-font-size"), "13pt")
+            #assert.eq(sys.inputs.at("ebook-color-mode"), "grayscale")
+            #assert.eq(sys.inputs.at("ebook-layout"), "two-page")
+            #assert.eq(sys.inputs.at("ebook-skip-optional-ornaments"), "true")
+        """.trimIndent()
+        open("main.typ" to text).use {
+            it.compile(WIDTH, HEIGHT, ReadingOptions(13, grayscale = true, skipOptionalOrnaments = true), twoPage = true)
+        }
+    }
+
+    @Test
+    fun rejectsBaseFontSizesOutsideTheSpecifiedRange() {
+        open("main.typ" to "Hello").use { bundle ->
+            for (pt in listOf(6, 15)) {
+                assertThrows(IllegalArgumentException::class.java) { bundle.compile(WIDTH, HEIGHT, ReadingOptions(pt)) }
+            }
+            bundle.compile(WIDTH, HEIGHT, ReadingOptions(7))
+            bundle.compile(WIDTH, HEIGHT, ReadingOptions(14))
+        }
     }
 
     @Test

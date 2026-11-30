@@ -19,7 +19,7 @@ use jni::sys::{jboolean, jfloat, jint, jlong, jobjectArray, jsize, jstring};
 use jni::JNIEnv;
 
 use bundle::{Bundle, CompileFailure};
-use viewer_inputs::ViewerGeometry;
+use viewer_inputs::ViewerInputs;
 
 const ILLEGAL_ARGUMENT: &str = "java/lang/IllegalArgumentException";
 const COMPILE_EXCEPTION: &str = "com/example/typzyreader/TypstCompileException";
@@ -305,8 +305,9 @@ pub extern "system" fn Java_com_example_typzyreader_TypstNative_bundleFileSize<'
     })
 }
 
-/// Compiles the bundle, offering the page width and height (in points)
-/// through `sys.inputs`, and renders it to one SVG per page. Returns `[sizes, svgs, textLayers, warnings, missing,
+/// Compiles the bundle, offering the page width and height and the base font size (in points),
+/// the color mode, the layout and whether to skip optional ornaments through `sys.inputs` (see
+/// [`viewer_inputs`]), and renders it to one SVG per page. Returns `[sizes, svgs, textLayers, warnings, missing,
 /// title, sections, sectionPositions]`: a `float[]` of `width0, height0, width1, height1, ..` in points, a `String[]` of page
 /// SVGs, a `String[]` of the pages' HTML text layers, and the formatted warnings (empty if none);
 /// `missing` is null, `title` the document's title or null, `sections` a `String[]` of its
@@ -321,6 +322,10 @@ pub extern "system" fn Java_com_example_typzyreader_TypstNative_compile<'local>(
     handle: jlong,
     width_pt: jfloat,
     height_pt: jfloat,
+    base_font_size_pt: jfloat,
+    grayscale: jboolean,
+    two_page: jboolean,
+    skip_optional_ornaments: jboolean,
 ) -> jobjectArray {
     guard(&mut env, std::ptr::null_mut(), |env| {
         if !(width_pt.is_finite() && width_pt > 0.0) {
@@ -329,8 +334,18 @@ pub extern "system" fn Java_com_example_typzyreader_TypstNative_compile<'local>(
         if !(height_pt.is_finite() && height_pt > 0.0) {
             return Err(Error::new(ILLEGAL_ARGUMENT, format!("Bad page height: {height_pt}")));
         }
-        let geometry = ViewerGeometry { width: width_pt, height: height_pt };
-        let rendered = match bundle_mut(handle)?.compile(geometry) {
+        if !viewer_inputs::BASE_FONT_SIZES.contains(&base_font_size_pt) {
+            return Err(Error::new(ILLEGAL_ARGUMENT, format!("Bad base font size: {base_font_size_pt}")));
+        }
+        let inputs = ViewerInputs {
+            width: width_pt,
+            height: height_pt,
+            base_font_size: base_font_size_pt,
+            grayscale: grayscale != 0,
+            two_page: two_page != 0,
+            skip_optional_ornaments: skip_optional_ornaments != 0,
+        };
+        let rendered = match bundle_mut(handle)?.compile(inputs) {
             Ok(rendered) => rendered,
             Err(CompileFailure::Errors(message)) => return Err(Error::new(COMPILE_EXCEPTION, message)),
             Err(CompileFailure::MissingPackages(specs)) => {
