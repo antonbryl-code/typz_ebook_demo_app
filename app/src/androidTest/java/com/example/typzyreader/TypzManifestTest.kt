@@ -70,11 +70,13 @@ class TypzManifestTest {
     }
 
     @Test
-    fun ignoresTheFormerFormatSetting() {
-        val project = "[project]\nentrypoint = \"main.typ\"\n"
-        for (format in listOf("book", "pageless", "other")) {
-            assertEquals("main.typ", read(project + "[tool.typz-ebook]\nformat = \"$format\"", "main.typ" to "").entrypoint)
-        }
+    fun ignoresSettingsItDoesNotKnow() {
+        // E.g. ones a later version of the format adds: the book still opens.
+        val manifest = "[project]\nentrypoint = \"main.typ\"\n[tool.typz-ebook]\n" +
+            "binding = \"right\"\nfuture-setting = 3\nother = [\"a\", 1]\n[tool.typz-ebook.nested]\nx = true\n"
+        val contents = read(manifest, "main.typ" to "")
+        assertEquals("main.typ", contents.entrypoint)
+        assertEquals(Binding.RIGHT, contents.binding)
     }
 
     private fun manifestProblem(vararg entries: Pair<String, String>): String? {

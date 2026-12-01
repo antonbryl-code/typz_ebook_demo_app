@@ -476,16 +476,6 @@ class TypzViewerTest {
     }
 
     @Test
-    fun opensFilesThatStillNameAFormat() {
-        val uri = Uri.fromFile(writeTypz(tool = "format = \"pageless\"\n"))
-        compose.setContent {
-            Box(Modifier.width(400.dp)) { TypzViewer(initialUri = uri) }
-        }
-        waitForDocument(laidOut(400))
-        compose.onNodeWithText("Can't open this file").assertDoesNotExist()
-    }
-
-    @Test
     fun bookPanelShowsCoverTitleAndSections() {
         val mainTyp = "#set document(title: \"My Book\")\n= Chapter One\n== Part\n= Chapter Two"
         val uri = Uri.fromFile(writeTypz(mainTyp = mainTyp))

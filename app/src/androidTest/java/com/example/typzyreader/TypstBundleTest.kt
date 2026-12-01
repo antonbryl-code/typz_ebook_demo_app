@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -71,20 +72,18 @@ class TypstBundleTest {
         }
     }
 
-    /** A document that opts into reflowing, with its template in a separate file. */
-    private fun reflowable(body: String) = arrayOf(
+    /**
+     * A book as the format specification has them: its pages the size it's given through
+     * `sys.inputs`, set up in a template in a separate file.
+     */
+    private fun book(body: String) = arrayOf(
         "main.typ" to "#import \"template.typ\": conf\n#show: conf\n$body",
         "template.typ" to """
-            #let conf(doc, paper: "a4", margin: 2.5cm) = {
-              let width = sys.inputs.at("ebook-page-width", default: none)
-              if width == none {
-                set page(paper: paper, margin: margin)
-                doc
-              } else {
-                let height = eval(sys.inputs.at("ebook-page-height"))
-                set page(width: eval(width), height: height, margin: ${MARGIN}pt)
-                doc
-              }
+            #let conf(doc) = {
+              let width = eval(sys.inputs.at("ebook-page-width"))
+              let height = eval(sys.inputs.at("ebook-page-height"))
+              set page(width: width, height: height, margin: ${MARGIN}pt)
+              doc
             }
         """.trimIndent(),
     )
@@ -131,14 +130,14 @@ class TypstBundleTest {
     fun textWidthCheckDetectsWrongWidth() {
         // Guards the tests below: the in-document assertion must actually run and fail.
         val e = assertThrows(TypstCompileException::class.java) {
-            compile(*reflowable("Hello\n${assertTextWidth(WIDTH + 10f)}"))
+            compile(*book("Hello\n${assertTextWidth(WIDTH + 10f)}"))
         }
         assertTrue(e.message, e.message!!.contains("text width 276pt"))
     }
 
     @Test
-    fun reflowsDocumentsThatOptIn() {
-        val pages = compile(*reflowable("Hello\n${assertTextWidth()}\n#pagebreak()\nWorld"))
+    fun laysOutBooksAtTheGivenPageSize() {
+        val pages = compile(*book("Hello\n${assertTextWidth()}\n#pagebreak()\nWorld"))
         assertEquals(2, pages.size)
         assertFitsTheView(pages)
     }
@@ -273,26 +272,18 @@ class TypstBundleTest {
     }
 
     @Test
-    fun keepsPagesThatDocumentsMakeWider() {
-        // E.g. a big table on a page of its own, wider than the view; it's scaled down to show.
-        val pages = compile(*reflowable("Hello\n#page(width: 600pt, height: auto)[Wide table]\nWorld"))
-        assertEquals(listOf(WIDTH, 600f, WIDTH), pages.map { it.widthPt })
-    }
-
-    @Test
-    fun rendersOtherDocumentsAsAuthored() {
-        val a5 = compile("main.typ" to "#set page(paper: \"a5\", flipped: true)\nHello").single()
-        assertEquals(595.28f, a5.widthPt, 0.01f)
-        assertEquals(419.53f, a5.heightPt, 0.01f)
-        // Typst's default page is A4.
-        val default = compile("main.typ" to "Hello").single()
-        assertEquals(595.28f, default.widthPt, 0.01f)
-        assertEquals(841.89f, default.heightPt, 0.01f)
+    fun reportsThePageSizesDocumentsMakeSoWrongOnesCanBeRefused() {
+        // A page that ignores the size it's given, e.g. a big table on a page of its own: its
+        // real size comes back, for the viewer to refuse the book (see pageSizeProblem).
+        val document = compileDocument(*book("Hello\n#page(width: 600pt, height: auto)[Wide table]\nWorld"))
+        assertEquals(listOf(WIDTH, 600f, WIDTH), document.pages.map { it.widthPt })
+        assertTrue(document.pageSizeProblem(WIDTH, HEIGHT)!!.startsWith("Page 2 is 600.00 × "))
+        assertNull(compileDocument(*book("Hello")).pageSizeProblem(WIDTH, HEIGHT))
     }
 
     @Test
     fun recompilesAtNewWidth() {
-        open(*reflowable("Hello")).use { bundle ->
+        open(*book("Hello")).use { bundle ->
             assertEquals(300f, bundle.compile(300f, HEIGHT).pages.single().widthPt, 0.01f)
             assertEquals(420f, bundle.compile(420f, HEIGHT).pages.single().widthPt, 0.01f)
             assertEquals(300f, bundle.compile(300f, HEIGHT).pages.single().widthPt, 0.01f)
@@ -301,7 +292,7 @@ class TypstBundleTest {
 
     @Test
     fun rendersEachPageToSvg() {
-        val pages = compile(*reflowable("Hello\n#pagebreak()\nWorld"))
+        val pages = compile(*book("Hello\n#pagebreak()\nWorld"))
         assertEquals(2, pages.size)
         for (page in pages) {
             assertTrue(page.svg, page.svg.startsWith("<svg"))
