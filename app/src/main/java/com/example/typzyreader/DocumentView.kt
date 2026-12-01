@@ -45,6 +45,10 @@ import kotlin.math.roundToInt
  * same units, see [DocumentProgress]) moves it there as the reader's own scrolling would.
  * [bottomPadding] leaves room below scrolled pages for a bar laid over the view. The book's
  * [binding] sets which way swiped pages run (see [DocumentHtml.screens]).
+ *
+ * The document opens at [initialPosition] (the start if null), and [onReadingPositionChange] gets
+ * where the reader is whenever the view settles, with how far through the document that is, 0 to
+ * 1, as the position bar shows it.
  */
 @Composable
 fun DocumentView(
@@ -63,6 +67,8 @@ fun DocumentView(
     onProgressChange: (DocumentProgress) -> Unit = {},
     slides: Flow<Float> = emptyFlow(),
     binding: Binding = Binding.LEFT,
+    initialPosition: ReadingPosition? = null,
+    onReadingPositionChange: (ReadingPosition, Float) -> Unit = { _, _ -> },
 ) {
     // With the device-width viewport, 1 CSS px = 1 dp.
     val html = remember(document, layout, topPadding, bottomPadding, binding) {
@@ -74,7 +80,7 @@ fun DocumentView(
     val screenCount = remember(document, layout) { DocumentHtml.screens(document.pages.size, layout.mode).size }
     var webView by remember { mutableStateOf<DocumentWebView?>(null) }
     // Where the reader is, carried over when the document is laid out anew (e.g. on rotation).
-    val reading = remember { mutableStateOf<ReadingPosition?>(null) }
+    val reading = remember { mutableStateOf(initialPosition) }
     LaunchedEffect(webView, document, layout, sectionJumps) {
         val view = webView ?: return@LaunchedEffect
         sectionJumps.collect { section ->
@@ -124,7 +130,8 @@ fun DocumentView(
                     )
                 }
                 onCurrentSectionChange(current)
-                onProgressChange(progress(document, layout, position))
+                val shownProgress = progress(document, layout, position)
+                onProgressChange(shownProgress)
                 // Only from the reader's own scrolling (a restored place stays as it was, rather
                 // than drifting with rounding), and only while the view shows this layout: not
                 // mid-rotation, when it has already changed size, nor while the next one loads.
@@ -136,22 +143,37 @@ fun DocumentView(
                     }
                     reading.value = DocumentHtml.readingPosition(DocumentHtml.sectionBounds(document, layout), at)
                 }
-            }
-            view.show(html) {
-                val bounds = DocumentHtml.sectionBounds(document, layout)
-                val target = reading.value?.let { DocumentHtml.locate(bounds, it) } ?: 0f
-                if (layout.mode.swiped) {
-                    // The page the place is on; the margin absorbs float error at page tops.
-                    val page = (target + 0.001f).toInt().coerceIn(0, maxOf(0, document.pages.size - 1))
-                    RestoreTarget.Screen(DocumentHtml.screenOfPage(page, layout.mode), screenCount)
-                } else {
-                    RestoreTarget.Scroll(target, bounds.end)
+                // Once the view shows the reader's place in this layout; before they've moved, the start.
+                if (!position.loading && view.shows(layout)) {
+                    val fraction = if (shownProgress.max > 0f) shownProgress.value / shownProgress.max else 1f
+                    onReadingPositionChange(reading.value ?: ReadingPosition(-1, 0f), fraction.coerceIn(0f, 1f))
                 }
             }
+            // The one place new content is shown, and the reader put back where they were in it:
+            // a book (re)opened, at [initialPosition]; and the same book laid out anew, for a new
+            // view size or text size, at [reading]. Content replaced (or the view destroyed) before
+            // that's done makes its pending steps give up (see DocumentWebView.show).
+            view.show(html) { restoreTarget(document, layout, reading.value, screenCount) }
         },
         onRelease = { it.destroy() },
         modifier = modifier,
     )
+}
+
+/**
+ * Where to put the view so it shows [position] (the start if null) in [document] as laid out in
+ * [layout], which has [screenCount] screens when swiped. Worked out once the content is drawn.
+ */
+private fun restoreTarget(document: TypstDocument, layout: ViewLayout, position: ReadingPosition?, screenCount: Int): RestoreTarget {
+    val bounds = DocumentHtml.sectionBounds(document, layout)
+    val target = position?.let { DocumentHtml.locate(bounds, it) } ?: 0f
+    return if (layout.mode.swiped) {
+        // The page the place is on; the margin absorbs float error at page tops.
+        val page = (target + 0.001f).toInt().coerceIn(0, maxOf(0, document.pages.size - 1))
+        RestoreTarget.Screen(DocumentHtml.screenOfPage(page, layout.mode), screenCount)
+    } else {
+        RestoreTarget.Scroll(target, bounds.end)
+    }
 }
 
 /** Where [position] is in [document], as laid out in [layout]. */
@@ -331,8 +353,21 @@ private class DocumentWebView(context: Context) : WebView(context) {
         return super.onTouchEvent(event)
     }
 
-    /** Counts [show]s, so a restore for content that's since been replaced can tell. */
+    /**
+     * Counts [show]s (and [destroy]), so a restore for content that's since been replaced, or a
+     * view that's gone, can tell.
+     */
     private var loads = 0
+
+    /** Whether the view has been destroyed, after which it mustn't be asked to do anything more. */
+    private var destroyed = false
+
+    override fun destroy() {
+        // Restore steps still waiting (posted with delays) then find their load is over.
+        loads++
+        destroyed = true
+        super.destroy()
+    }
 
     /** Whether new content is loading, and the reader's place not yet restored in it. */
     private var loading = false
@@ -345,7 +380,7 @@ private class DocumentWebView(context: Context) : WebView(context) {
      * so it can measure the view as it is then).
      */
     fun show(html: String, restoreTo: () -> RestoreTarget) {
-        if (html == shownHtml) return
+        if (destroyed || html == shownHtml) return
         val load = ++loads
         loading = true
         settingUp = true
@@ -451,7 +486,7 @@ private class DocumentWebView(context: Context) : WebView(context) {
 
     /** Scrolls to [cssPxBelowTop] CSS px from the top of the page, as far as the document allows. */
     fun jumpTo(cssPxBelowTop: Float) {
-        if (contentHeight == 0) return
+        if (destroyed || contentHeight == 0) return
         val y = scrollYFor(cssPxBelowTop)
         if (y != scrollY) restoringTo = y
         scrollTo(0, y)
@@ -468,18 +503,21 @@ private class DocumentWebView(context: Context) : WebView(context) {
     /** Shows [screen] of swiped pages (see [DocumentHtml.screens]), or the nearest one there is. */
     /** Turns to [screen] for the reader, as if they had swiped there (see [DocumentProgress]). */
     fun slideToScreen(screen: Int) {
+        if (destroyed) return
         lastTouchMs = SystemClock.uptimeMillis()
         scrollTo(scrollXFor(screen), 0)
     }
 
     /** Scrolls [fraction] of the way down for the reader, as if they had scrolled there. */
     fun slideToFraction(fraction: Float) {
+        if (destroyed) return
         lastTouchMs = SystemClock.uptimeMillis()
         val maxY = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
         scrollTo(0, (fraction.coerceIn(0f, 1f) * maxY).roundToInt())
     }
 
     fun turnTo(screen: Int) {
+        if (destroyed) return
         val x = scrollXFor(screen)
         if (x != scrollX) restoringToX = x
         scrollTo(x, 0)

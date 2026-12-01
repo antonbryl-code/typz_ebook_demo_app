@@ -294,6 +294,48 @@ class TypzViewerTest {
     }
 
     @Test
+    fun keepsTheReadersPlaceThroughQuickTextSizeChanges() {
+        // The text size changed again and again, as dragging the slider does: each new layout
+        // replaces the last before it's been put at the reader's place, and the place survives.
+        val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(1500)" }
+        val uri = Uri.fromFile(writeTypz(mainTyp = BASE_FONT_SIZE_SETUP + "\n" + chapters))
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument("; reading Chapter 1")
+        showBars()
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage() != null }
+        val pageCount = shownPage()!!.second
+        val page = pageCount * 5 / 8 // well into Chapter 3
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it((page - 1).toFloat())
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage()?.first == page }
+        waitForDocument("; reading Chapter 3")
+        val before = page.toFloat() / pageCount
+
+        showBars()
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        val slider = compose.onNodeWithContentDescription("Text size")
+        for (textSize in listOf(3f, 5f, 1f, 7f, 4f, 6f)) {
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { it(textSize) }
+            // Long enough for some to be compiled and start being shown, not to settle.
+            Thread.sleep(150)
+        }
+        compose.onNodeWithText("Close").performClick()
+        compose.waitUntil(timeoutMillis = 30_000) {
+            val shown = shownPage()
+            shown != null && shown.second != pageCount &&
+                compose.onAllNodesWithContentDescription("Laying out document").fetchSemanticsNodes().isEmpty()
+        }
+        waitForDocument("; reading Chapter 3")
+        val (newPage, newCount) = shownPage()!!
+        assertTrue("page $page of $pageCount became $newPage of $newCount", abs(newPage.toFloat() / newCount - before) < 0.05f)
+        assertEquals(ReadingOptions.baseFontSizeFor(6), ReaderSettings(context).baseFontSizePt)
+    }
+
+    @Test
     fun keepsTheReadersPlaceWhenTheTextSizeChanges() {
         // A four-chapter book: jump to Chapter 3, change the text size in the settings, and the
         // reader is still in Chapter 3, now on more pages.
@@ -633,6 +675,34 @@ class TypzViewerTest {
         showBars()
         compose.onNodeWithContentDescription("Show warnings").performClick()
         compose.onNodeWithText("unknown font family: no such font", substring = true).assertExists()
+    }
+
+    @Test
+    fun reopensRecentBooksWhereTheReaderWas() {
+        // Read into a book, and the start view shows how far; opened from there, it's at that page.
+        val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(600)" }
+        val book = writeTypz(mainTyp = chapters, name = "recent-place.typz")
+        showViewer()
+        compose.runOnIdle { viewerUri = Uri.fromFile(book) }
+        waitForDocument("; reading Chapter 1")
+        showBars()
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage() != null }
+        val pageCount = shownPage()!!.second
+        val page = pageCount * 2 / 3
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it((page - 1).toFloat())
+        }
+        compose.waitUntil(timeoutMillis = 5_000) { shownPage()?.first == page }
+        // As the position bar has it: page 1 is 0%, the last page 100%.
+        val percent = (page - 1) * 100 / (pageCount - 1)
+        compose.waitUntil(timeoutMillis = 5_000) { RecentFiles(context).files.firstOrNull()?.percent == percent }
+
+        showStartView()
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText("$percent%").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("recent-place.typz").performClick()
+        waitForDocument("pages laid out")
+        showBars()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPage() == page to pageCount }
     }
 
     @Test

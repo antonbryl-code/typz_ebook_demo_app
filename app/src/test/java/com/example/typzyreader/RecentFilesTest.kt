@@ -23,6 +23,27 @@ class RecentFilesTest {
     }
 
     @Test
+    fun keepsTheReadingPositionOfAReopenedFile() {
+        val read = recent("b").copy(position = ReadingPosition(2, 0.25f), percent = 40)
+        val (kept, _) = RecentFiles.withRecent(listOf(recent("a"), read), recent("b", title = "New"))
+        assertEquals("New", kept.first().title)
+        assertEquals(ReadingPosition(2, 0.25f), kept.first().position)
+        assertEquals(40, kept.first().percent)
+    }
+
+    @Test
+    fun remembersTheReadingPositionOfOneFile() {
+        val files = listOf(recent("a"), recent("b"))
+        val updated = RecentFiles.withPosition(files, "b", ReadingPosition(1, 0.5f), 63)
+        assertEquals(listOf("a", "b"), updated.map { it.uri }) // in the same order
+        assertNull(updated[0].position)
+        assertEquals(ReadingPosition(1, 0.5f), updated[1].position)
+        assertEquals(63, updated[1].percent)
+        // Unknown files stay unknown.
+        assertEquals(files, RecentFiles.withPosition(files, "c", ReadingPosition(0, 0f), 0))
+    }
+
+    @Test
     fun keepsOnlyTheNewestThree() {
         val (kept, dropped) = RecentFiles.withRecent(listOf(recent("a"), recent("b"), recent("c")), recent("d"))
         assertEquals(listOf("d", "a", "b"), kept.map { it.uri })

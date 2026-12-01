@@ -99,6 +99,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,6 +136,9 @@ private const val RESIZE_DEBOUNCE_MS = 150L
  * forth, or try a few text sizes, without recompiling; each holds all of its pages' SVGs.
  */
 private const val COMPILED_LAYOUTS = 4
+
+/** How long the view must stay put before the reader's place is remembered, in ms. */
+private const val SAVE_POSITION_DELAY_MS = 500L
 
 /** The size of the cover in the book panel: its height, and at most the panel's usable width. */
 private val COVER_HEIGHT = 240.dp
@@ -286,6 +290,27 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
         }
     }
 
+    // Where the reader was in the open document when last here, to open it there; and where they
+    // are now, remembered a moment after the view settles (and when another document opens).
+    val savedPosition = remember(uri) { uri?.let { opened -> recents.files.find { it.uri == opened.toString() }?.position } }
+    var readingPlace by remember(uri) { mutableStateOf<Pair<ReadingPosition, Int>?>(null) }
+    LaunchedEffect(uri) {
+        val current = uri?.toString() ?: return@LaunchedEffect
+        var unsaved: Pair<ReadingPosition, Int>? = null
+        try {
+            snapshotFlow { readingPlace }.collectLatest { place ->
+                unsaved = place ?: return@collectLatest
+                delay(SAVE_POSITION_DELAY_MS)
+                recentFiles = withContext(Dispatchers.IO) { recents.savePosition(current, place.first, place.second) }
+                unsaved = null
+            }
+        } finally {
+            unsaved?.let { (position, percent) ->
+                withContext(NonCancellable + Dispatchers.IO) { recents.savePosition(current, position, percent) }
+            }
+        }
+    }
+
     // The document as compiled for the layouts it was recently shown at, e.g. both orientations.
     val compiled = remember(bundle) { LayoutCache<ViewLayout, ViewerContent.Document>(COMPILED_LAYOUTS) }
     LaunchedEffect(bundle, layout) {
@@ -388,6 +413,11 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
                             document = shown.document,
                             layout = shown.layout,
                             binding = bundle?.binding ?: Binding.LEFT,
+                            initialPosition = savedPosition,
+                            onReadingPositionChange = { position, fraction ->
+                                // Whole percent reached (with a little leeway for float error): 100% only at the end.
+                                readingPlace = position to (fraction * 100 + 0.001f).toInt().coerceIn(0, 100)
+                            },
                             // Laid out for another size (or text size) until the recompile is done.
                             stale = layout != null && layout != shown.layout,
                             onShowingChange = { documentShowing = it },
@@ -761,6 +791,11 @@ private fun RecentFileItem(recent: RecentFile, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        // How far the reader got.
+        recent.percent?.let { percent ->
+            Spacer(Modifier.width(16.dp))
+            Text("$percent%", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
