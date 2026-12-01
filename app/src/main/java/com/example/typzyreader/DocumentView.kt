@@ -11,8 +11,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -153,7 +155,7 @@ fun DocumentView(
             // a book (re)opened, at [initialPosition]; and the same book laid out anew, for a new
             // view size or text size, at [reading]. Content replaced (or the view destroyed) before
             // that's done makes its pending steps give up (see DocumentWebView.show).
-            view.show(html) { restoreTarget(document, layout, reading.value, screenCount) }
+            view.show(html, document.pages) { restoreTarget(document, layout, reading.value, screenCount) }
         },
         onRelease = { it.destroy() },
         modifier = modifier,
@@ -190,14 +192,20 @@ private fun progress(document: TypstDocument, layout: ViewLayout, position: View
     return DocumentProgress(fraction, 1f, label)
 }
 
+/**
+ * Where the document WebView says its content is, though nothing is fetched from there: requests
+ * for it are answered by the view itself (see DocumentWebView.show). A host reserved for this.
+ */
+private const val CONTENT_ORIGIN = "https://appassets.androidplatform.net/book"
+
 /** Space kept between the toolbar and a section scrolled to, in CSS px. */
 private const val SECTION_GAP_PX = 8f
 
 /**
- * How long, and how often, to wait after new content is drawn for the WebView to report its size,
- * before restoring the reader's place in it.
+ * How long, and how often, to wait after new content is drawn for the WebView to have laid it all
+ * out (a long book takes it a while), before restoring the reader's place in it: up to 10 s.
  */
-private const val RESTORE_ATTEMPTS = 60
+private const val RESTORE_ATTEMPTS = 300
 private const val RESTORE_RETRY_MS = 33L
 
 /**
@@ -336,7 +344,7 @@ private class DocumentWebView(context: Context) : WebView(context) {
         // The app's bottom bar shows the position instead.
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
-        webViewClient = LinkOpeningClient()
+        webViewClient = PageServingClient()
     }
 
     /** When the reader last touched the view, in [SystemClock.uptimeMillis]. */
@@ -366,8 +374,17 @@ private class DocumentWebView(context: Context) : WebView(context) {
         // Restore steps still waiting (posted with delays) then find their load is over.
         loads++
         destroyed = true
+        served = null
         super.destroy()
     }
+
+    /**
+     * The pages whose images the current content shows, and the [loads] count it was shown at,
+     * which is part of their addresses (see [show]); read on the WebView's own threads.
+     */
+    @Volatile
+    private var served: Pair<Int, List<TypstPage>>? = null
+    private var shownPages: List<TypstPage>? = null
 
     /** Whether new content is loading, and the reader's place not yet restored in it. */
     private var loading = false
@@ -376,18 +393,26 @@ private class DocumentWebView(context: Context) : WebView(context) {
     private var shownAtMs = 0L
 
     /**
-     * Shows [html], then puts the view where [restoreTo] says (asked once the content is drawn,
-     * so it can measure the view as it is then).
+     * Shows [html], whose page images are those of [pages] (see [DocumentHtml]), then puts the
+     * view where [restoreTo] says (asked once the content is drawn, so it can measure the view as
+     * it is then).
+     *
+     * The HTML is given an address of its own for each load, under which [PageServingClient]
+     * serves its page images from [pages]: they stay out of the HTML, which the WebView would
+     * refuse whole beyond about 15 MB, and an image asked for late, by content since replaced,
+     * can't be taken from the new pages.
      */
-    fun show(html: String, restoreTo: () -> RestoreTarget) {
-        if (destroyed || html == shownHtml) return
+    fun show(html: String, pages: List<TypstPage>, restoreTo: () -> RestoreTarget) {
+        if (destroyed || (html == shownHtml && pages === shownPages)) return
         val load = ++loads
         loading = true
         settingUp = true
         updateShowing()
         shownAtMs = SystemClock.uptimeMillis()
         shownHtml = html
-        loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        shownPages = pages
+        served = load to pages
+        loadDataWithBaseURL("$CONTENT_ORIGIN/$load/", html, "text/html", "utf-8", null)
         // Fires once the new content is drawn.
         postVisualStateCallback(0, object : VisualStateCallback() {
             override fun onComplete(requestId: Long) = restore(load, restoreTo, RESTORE_ATTEMPTS)
@@ -395,31 +420,30 @@ private class DocumentWebView(context: Context) : WebView(context) {
     }
 
     /**
-     * Restores the reader's place once the new content is laid out up to it, which the view learns
-     * a little after it's drawn (or later still for a big document, which it reads bit by bit):
-     * until then its scroll range is the old content's, or partial, and a scroll beyond it would
-     * be clamped (to the start, say).
+     * Restores the reader's place once the new content is laid out, all of it, which the view
+     * learns a little after it's drawn (or later still for a long book, which it reads bit by
+     * bit): until then its scroll range is the old content's, or partial, and a scroll beyond it
+     * would be clamped (to the start, say). The content stays hidden meanwhile, and the reader
+     * can't move to where it isn't laid out yet (with the slider, say) once it shows.
      */
     private fun restore(load: Int, restoreTo: () -> RestoreTarget, attemptsLeft: Int) {
         if (load != loads) return // other content has replaced it meanwhile
         val target = restoreTo()
-        // Laid out as far as the reader's place (and a screen beyond it): the rest can follow.
         val laidOut = when (target) {
-            is RestoreTarget.Scroll -> {
-                val neededCssPx = minOf(target.contentCssPx, target.cssPx + height / resources.displayMetrics.density)
-                computeVerticalScrollRange() >= neededCssPx * resources.displayMetrics.density * LAID_OUT_SHARE
-            }
-            is RestoreTarget.Screen -> {
-                // Right to left, the screens before the reader's place are laid out after it.
-                val needed = if (rightToLeft) target.count else minOf(target.count, target.index + 1)
-                width > 0 && computeHorizontalScrollRange() >= needed * width * LAID_OUT_SHARE
-            }
+            is RestoreTarget.Scroll ->
+                computeVerticalScrollRange() >= target.contentCssPx * resources.displayMetrics.density * LAID_OUT_SHARE
+            is RestoreTarget.Screen ->
+                width > 0 && computeHorizontalScrollRange() >= target.count * width * LAID_OUT_SHARE
         }
         if (!laidOut && attemptsLeft > 0) {
             postDelayed({ restore(load, restoreTo, attemptsLeft - 1) }, RESTORE_RETRY_MS)
             return
         }
         moveTo(target)
+        // What's on screen is known now, for the position bar and the section being read, as the
+        // view shows (a move to the start reports nothing by itself). Still loading, so it's not
+        // taken for where the reader is.
+        reportPosition(byUser = false)
         // Shown once a frame at the reader's place is ready, not the first one at the top.
         postVisualStateCallback(0, object : VisualStateCallback() {
             override fun onComplete(requestId: Long) {
@@ -548,7 +572,24 @@ private class DocumentWebView(context: Context) : WebView(context) {
         reportPosition(byUser = moved && touchedRecently() && touchedSinceShown())
     }
 
-    private class LinkOpeningClient : WebViewClient() {
+    /**
+     * Serves the page images of the content shown (see [show]) and nothing else: any other
+     * request, to the network or anywhere, gets an empty "not found". Links open outside the app.
+     */
+    private inner class PageServingClient : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // The HTML itself, which the WebView passes along as a data: URL of its own (see
+            // show); no other page is ever navigated to (see shouldOverrideUrlLoading).
+            if (request.isForMainFrame) return null
+            val url = request.url.toString()
+            val (load, pages) = served ?: return notFound()
+            val path = url.removePrefix("$CONTENT_ORIGIN/$load/").takeIf { it != url } ?: return notFound()
+            val page = DocumentHtml.pageIndexOf(path)?.let(pages::getOrNull) ?: return notFound()
+            return WebResourceResponse("image/svg+xml", "utf-8", ByteArrayInputStream(page.svg.toByteArray()))
+        }
+
+        private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             if (uri.scheme in setOf("http", "https", "mailto", "tel")) {

@@ -13,7 +13,7 @@ class DocumentHtmlTest {
     fun stacksPagesInOrder() {
         val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 60f, "b")), ""), mode = PageMode.SCROLLED)
         assertEquals(2, Regex("<div class=\"page\"").findAll(html).count())
-        assertTrue(html.indexOf("id=%22a%22") < html.indexOf("id=%22b%22"))
+        assertTrue(html.indexOf("page/0.svg") < html.indexOf("page/1.svg"))
     }
 
     @Test
@@ -87,14 +87,14 @@ class DocumentHtmlTest {
         val html = DocumentHtml.build(document, mode = PageMode.SPREAD, binding = Binding.RIGHT)
         // The last screen (b, c) comes first on the page, mirrored: c on the left of b. Page a,
         // alone on the first screen, is rightmost, on the left of a blank slot.
-        assertTrue(html.indexOf("id=%22c%22") < html.indexOf("id=%22b%22") && html.indexOf("id=%22b%22") < html.indexOf("id=%22a%22"))
+        assertTrue(html.indexOf("page/2.svg") < html.indexOf("page/1.svg") && html.indexOf("page/1.svg") < html.indexOf("page/0.svg"))
         // Page a ends the last spread on the page, with the blank slot after it, on the right.
         assertTrue(html, html.endsWith("</div></div></div><div class=\"slot\"></div></div>\n</body></html>"))
         val single = DocumentHtml.build(document, mode = PageMode.SINGLE, binding = Binding.RIGHT)
-        assertTrue(single.indexOf("id=%22c%22") < single.indexOf("id=%22b%22") && single.indexOf("id=%22b%22") < single.indexOf("id=%22a%22"))
+        assertTrue(single.indexOf("page/2.svg") < single.indexOf("page/1.svg") && single.indexOf("page/1.svg") < single.indexOf("page/0.svg"))
         // Scrolled pages read top to bottom either way.
         val scrolled = DocumentHtml.build(document, mode = PageMode.SCROLLED, binding = Binding.RIGHT)
-        assertTrue(scrolled.indexOf("id=%22a%22") < scrolled.indexOf("id=%22b%22"))
+        assertTrue(scrolled.indexOf("page/0.svg") < scrolled.indexOf("page/1.svg"))
     }
 
     @Test
@@ -133,7 +133,7 @@ class DocumentHtmlTest {
         assertEquals(2, Regex("<div class=\"spread\">").findAll(html).count())
         // The first spread has a blank slot on the left, then page a.
         assertTrue(html, html.contains("<div class=\"spread\"><div class=\"slot\"></div><div class=\"slot\"><div class=\"page\""))
-        assertTrue(html.indexOf("id=%22a%22") < html.indexOf("id=%22b%22") && html.indexOf("id=%22b%22") < html.indexOf("id=%22c%22"))
+        assertTrue(html.indexOf("page/0.svg") < html.indexOf("page/1.svg") && html.indexOf("page/1.svg") < html.indexOf("page/2.svg"))
         // Pages as large as fits their slot.
         assertTrue(html, html.contains("width: min(100%, calc(100vh * 300.000 / 600.000)); aspect-ratio: 300.000 / 600.000"))
     }
@@ -150,27 +150,33 @@ class DocumentHtmlTest {
     }
 
     @Test
-    fun showsPagesAsLazyImages() {
-        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a")), ""), mode = PageMode.SCROLLED)
-        assertTrue(html, html.contains(
-            "<img class=\"svg\" alt=\"\" loading=\"lazy\" decoding=\"async\" " +
-                "src=\"data:image/svg+xml,%3Csvg id=%22a%22 width=%22300.0pt%22%3E%3C/svg%3E\">"
-        ))
-        assertFalse(html, html.contains("<svg id="))
+    fun showsPagesAsLazyImagesServedApart() {
+        val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 40f, "b")), ""), mode = PageMode.SCROLLED)
+        assertTrue(html, html.contains("<img class=\"svg\" alt=\"\" loading=\"lazy\" decoding=\"async\" src=\"page/0.svg\">"))
+        assertTrue(html, html.contains("src=\"page/1.svg\""))
+        // The SVGs themselves stay out of the HTML, whose size the WebView limits.
+        assertFalse(html, html.contains("<svg"))
+        assertFalse(html, html.contains("data:"))
+        // Their text layers are in it.
+        assertTrue(html, html.contains("<div class=\"t\"><div class=\"l\">a</div></div>"))
     }
 
     @Test
-    fun encodesSvgForADataUrlAttribute() {
-        val encoded = with(DocumentHtml) { StringBuilder().apply { appendDataUrlEncoded("<a b=\"x&y\">#1 50%\n\t</a>") }.toString() }
-        assertEquals("%3Ca b=%22x%26y%22%3E%231 50%25%0A%09%3C/a%3E", encoded)
+    fun findsThePageOfAnImageAddress() {
+        assertEquals("page/12.svg", DocumentHtml.pagePath(12))
+        assertEquals(12, DocumentHtml.pageIndexOf("page/12.svg"))
+        assertEquals(0, DocumentHtml.pageIndexOf(DocumentHtml.pagePath(0)))
+        for (other in listOf("page/12.png", "page/x.svg", "page/12.svg?x", "../page/1.svg", "page/-1.svg", "")) {
+            assertEquals(other, null, DocumentHtml.pageIndexOf(other))
+        }
     }
 
     @Test
-    fun keepsHugePagesInline() {
-        val huge = TypstPage("<svg id=\"big\">" + "x".repeat(1_500_001) + "</svg>", "", 300f, 40f)
-        val html = DocumentHtml.build(TypstDocument(listOf(huge), ""), mode = PageMode.SCROLLED)
-        assertTrue(html.contains("<svg id=\"big\">"))
-        assertFalse(html.contains("data:image/svg+xml"))
+    fun keepsTheHtmlOfALongBookSmall() {
+        // 500 pages of 200 kB each would be 100 MB inline; served apart, the HTML hardly grows.
+        val pages = List(500) { TypstPage("<svg>" + "x".repeat(200_000) + "</svg>", "", 300f, 400f) }
+        val html = DocumentHtml.build(TypstDocument(pages, ""), mode = PageMode.SINGLE)
+        assertTrue("${html.length} chars", html.length < 200_000)
     }
 
     @Test
@@ -245,7 +251,7 @@ class DocumentHtmlTest {
         val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), mode = PageMode.SCROLLED)
         // After the SVG, inside the page, with the page's point unit for its lengths.
         assertTrue(html, html.contains("--u: calc(100cqw / 300.000)\"><img class=\"svg\" alt=\"\" loading=\"lazy\""))
-        assertTrue(html, html.contains("%3C/svg%3E\"><div class=\"t\"><div class=\"l\">a</div></div></div>"))
+        assertTrue(html, html.contains("src=\"page/0.svg\"><div class=\"t\"><div class=\"l\">a</div></div></div>"))
     }
 
     @Test

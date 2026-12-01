@@ -2,7 +2,12 @@ package com.example.typzyreader
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -35,6 +40,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -368,6 +375,69 @@ class TypzViewerTest {
         }
     }
 
+    /** The color drawn at the middle of the test's own window (not the rest of the screen). */
+    private fun middleColor(): Int {
+        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val done = CountDownLatch(1)
+        compose.activityRule.scenario.onActivity { activity ->
+            val view = activity.window.decorView
+            val middle = Rect(view.width / 2, view.height / 2, view.width / 2 + 1, view.height / 2 + 1)
+            PixelCopy.request(activity.window, middle, bitmap, { done.countDown() }, Handler(Looper.getMainLooper()))
+        }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        return bitmap.getPixel(0, 0)
+    }
+
+    /** Waits until the middle of the window shows the red of the test books' pages. */
+    private fun waitForRedPage() {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            val color = middleColor()
+            Color.red(color) > 200 && Color.green(color) < 60 && Color.blue(color) < 60
+        }
+    }
+
+    @Test
+    fun drawsThePageImagesTheViewServes() {
+        // The pages' images come to the WebView from the app, not in its HTML; without them, the
+        // white behind each page would show instead of its red.
+        val uri = Uri.fromFile(writeTypz(mainTyp = "#set page(fill: rgb(255, 0, 0))\nHello"))
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        waitForDocument(laidOut(400))
+        waitForRedPage()
+    }
+
+    @Test
+    fun showsBooksTooLargeForTheWebViewToTakeWhole() {
+        // 160 full pages, whose images together are well beyond the 15 MB or so of HTML a WebView
+        // shows at all: served apart, the book still shows, and pages to its end.
+        val mainTyp = "#set page(fill: rgb(255, 0, 0))\n" +
+            (1..160).joinToString("\n") { "#lorem(60)\n#pagebreak(weak: true)" }
+        val uri = Uri.fromFile(writeTypz(mainTyp = mainTyp))
+        compose.setContent {
+            Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
+        }
+        compose.waitUntil(timeoutMillis = 60_000) {
+            compose.onAllNodes(SemanticsMatcher("laid out") { node ->
+                node.config.getOrNull(SemanticsProperties.StateDescription)?.contains("pages laid out") == true
+            }).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Shown once it's all laid out.
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodesWithContentDescription("Laying out document").fetchSemanticsNodes().isEmpty()
+        }
+        showBars()
+        compose.waitUntil(timeoutMillis = 10_000) { shownPage() != null }
+        val pageCount = shownPage()!!.second
+        assertTrue("$pageCount pages", pageCount >= 160)
+        compose.onNodeWithContentDescription("Position in document").performSemanticsAction(SemanticsActions.SetProgress) {
+            it((pageCount - 3).toFloat())
+        }
+        compose.waitUntil(timeoutMillis = 10_000) { shownPage()?.first == pageCount - 2 }
+        waitForRedPage()
+    }
+
     @Test
     fun turnsBookPagesWithTheBottomSlider() {
         val chapters = (1..4).joinToString("\n") { "#pagebreak(weak: true)\n= Chapter $it\n#lorem(300)" }
@@ -628,7 +698,8 @@ class TypzViewerTest {
         compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithContentDescription("Book contents").isNotDisplayed() }
         compose.onNodeWithContentDescription("Typst document").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithContentDescription("Book contents").isDisplayed() }
-        compose.onNodeWithContentDescription("Position in document").assertIsDisplayed()
+        // The position bar too, once the document is in place.
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithContentDescription("Position in document").isDisplayed() }
         compose.onNodeWithContentDescription("Typst document").performClick()
         compose.waitUntil(timeoutMillis = 5_000) { compose.onNodeWithContentDescription("Book contents").isNotDisplayed() }
     }

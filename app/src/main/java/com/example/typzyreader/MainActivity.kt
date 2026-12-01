@@ -99,7 +99,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -137,9 +136,6 @@ private const val RESIZE_DEBOUNCE_MS = 150L
  */
 private const val COMPILED_LAYOUTS = 4
 
-/** How long the view must stay put before the reader's place is remembered, in ms. */
-private const val SAVE_POSITION_DELAY_MS = 500L
-
 /** The size of the cover in the book panel: its height, and at most the panel's usable width. */
 private val COVER_HEIGHT = 240.dp
 private val COVER_MAX_WIDTH = 312.dp
@@ -161,8 +157,8 @@ private sealed interface ViewerContent {
     /** Reading the bundle and compiling it for the first time. */
     data object Loading : ViewerContent
 
-    /** [document] as compiled for [layout]. */
-    data class Document(val document: TypstDocument, val layout: ViewLayout) : ViewerContent
+    /** [document], the file at [uri], as compiled for [layout]. */
+    data class Document(val document: TypstDocument, val layout: ViewLayout, val uri: Uri) : ViewerContent
 }
 
 /**
@@ -189,6 +185,8 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
     var currentSection by remember { mutableStateOf<Int?>(null) }
     var fileName by remember { mutableStateOf<String?>(null) }
     var bundle by remember { mutableStateOf<TypstBundle?>(null) }
+    // The file [bundle] was opened from.
+    var bundleUri by remember { mutableStateOf<Uri?>(null) }
     var viewSize by remember { mutableStateOf<IntSize?>(null) }
     val settings = remember { ReaderSettings(context) }
     val recents = remember { RecentFiles(context) }
@@ -260,10 +258,12 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
             return@LaunchedEffect
         }
         try {
+            bundleUri = current
             bundle = opened
             awaitCancellation()
         } finally {
             bundle = null
+            bundleUri = null
             // Closing waits for a running compile, so keep it off the main thread.
             withContext(Dispatchers.IO + NonCancellable) { opened.close() }
         }
@@ -290,26 +290,10 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
         }
     }
 
-    // Where the reader was in the open document when last here, to open it there; and where they
-    // are now, remembered a moment after the view settles (and when another document opens).
+    // Where the reader was in the open document when last here, to open it there. Their place is
+    // saved as soon as it changes (see onReadingPositionChange below), so it's here even if the
+    // document is closed and opened again at once.
     val savedPosition = remember(uri) { uri?.let { opened -> recents.files.find { it.uri == opened.toString() }?.position } }
-    var readingPlace by remember(uri) { mutableStateOf<Pair<ReadingPosition, Int>?>(null) }
-    LaunchedEffect(uri) {
-        val current = uri?.toString() ?: return@LaunchedEffect
-        var unsaved: Pair<ReadingPosition, Int>? = null
-        try {
-            snapshotFlow { readingPlace }.collectLatest { place ->
-                unsaved = place ?: return@collectLatest
-                delay(SAVE_POSITION_DELAY_MS)
-                recentFiles = withContext(Dispatchers.IO) { recents.savePosition(current, place.first, place.second) }
-                unsaved = null
-            }
-        } finally {
-            unsaved?.let { (position, percent) ->
-                withContext(NonCancellable + Dispatchers.IO) { recents.savePosition(current, position, percent) }
-            }
-        }
-    }
 
     // The document as compiled for the layouts it was recently shown at, e.g. both orientations.
     val compiled = remember(bundle) { LayoutCache<ViewLayout, ViewerContent.Document>(COMPILED_LAYOUTS) }
@@ -324,7 +308,8 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
         // The previous rendering stays up meanwhile, so a resize doesn't flash an empty view.
         recompiling = true
         try {
-            val result = withContext(Dispatchers.IO) { compile(current, target) }
+            val source = bundleUri ?: return@LaunchedEffect
+            val result = withContext(Dispatchers.IO) { compile(current, target, source) }
             // Errors aren't kept: a later attempt may succeed, e.g. once packages can be downloaded.
             if (result is ViewerContent.Document) compiled[target] = result
             content = result
@@ -351,6 +336,8 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
             // Shown once those whose files are gone are forgotten.
             var checkedRecentFiles by remember { mutableStateOf<List<RecentFile>?>(null) }
             LaunchedEffect(Unit) {
+                // With the reading positions saved since the list was last read.
+                recentFiles = recents.files
                 val gone = withContext(Dispatchers.IO) {
                     recentFiles.filterNot { recentFileExists(context, Uri.parse(it.uri)) }.map { it.uri }.toSet()
                 }
@@ -416,7 +403,11 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
                             initialPosition = savedPosition,
                             onReadingPositionChange = { position, fraction ->
                                 // Whole percent reached (with a little leeway for float error): 100% only at the end.
-                                readingPlace = position to (fraction * 100 + 0.001f).toInt().coerceIn(0, 100)
+                                val percent = (fraction * 100 + 0.001f).toInt().coerceIn(0, 100)
+                                // Saved at once: the settings store keeps it in memory for the whole
+                                // app right away and writes it out in the background. Under the
+                                // file this content was compiled from, not whichever opens next.
+                                recents.savePosition(shown.uri.toString(), position, percent)
                             },
                             // Laid out for another size (or text size) until the recompile is done.
                             stale = layout != null && layout != shown.layout,
@@ -874,10 +865,10 @@ private fun requiredFonts(contents: TypzContents, fonts: GoogleFonts): List<Byte
             }
         }
 
-private fun compile(bundle: TypstBundle, layout: ViewLayout): ViewerContent = try {
+private fun compile(bundle: TypstBundle, layout: ViewLayout, uri: Uri): ViewerContent = try {
     val document = bundle.compile(layout.widthPt, layout.heightPt, layout.options, layout.twoPage, TypstUniverse)
     val problem = document.pageSizeProblem(layout.widthPt, layout.heightPt)
-    if (problem == null) ViewerContent.Document(document, layout) else ViewerContent.Message("Error: $problem")
+    if (problem == null) ViewerContent.Document(document, layout, uri) else ViewerContent.Message("Error: $problem")
 } catch (e: TypstCompileException) {
     ViewerContent.Message("Typst errors:\n${e.message}")
 } catch (e: Exception) {
