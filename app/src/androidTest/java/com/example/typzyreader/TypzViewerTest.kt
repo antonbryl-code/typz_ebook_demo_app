@@ -285,7 +285,7 @@ class TypzViewerTest {
             showBars()
             compose.onNodeWithContentDescription("Menu").performClick()
             compose.onNodeWithText("Settings").performClick()
-            compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(textSize) }
+            compose.onNodeWithContentDescription("Text size for page turning mode").performSemanticsAction(SemanticsActions.SetProgress) { it(textSize) }
             compose.onNodeWithText("Close").performClick()
             // Recompiled, on another number of pages.
             compose.waitUntil(timeoutMillis = 30_000) {
@@ -324,7 +324,7 @@ class TypzViewerTest {
         showBars()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Settings").performClick()
-        val slider = compose.onNodeWithContentDescription("Text size")
+        val slider = compose.onNodeWithContentDescription("Text size for page turning mode")
         for (textSize in listOf(3f, 5f, 1f, 7f, 4f, 6f)) {
             slider.performSemanticsAction(SemanticsActions.SetProgress) { it(textSize) }
             // Long enough for some to be compiled and start being shown, not to settle.
@@ -366,7 +366,7 @@ class TypzViewerTest {
         showBars()
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+        compose.onNodeWithContentDescription("Text size for page turning mode").performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
         compose.onNodeWithText("Close").performClick()
 
         compose.waitUntil(timeoutMillis = 20_000) {
@@ -586,9 +586,9 @@ class TypzViewerTest {
         waitForDocument(laidOut(400))
 
         openSettings()
-        compose.onNodeWithText("Text size: 2").assertExists()
-        compose.onNodeWithContentDescription("Text size").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
-        compose.onNodeWithText("Text size: 7").assertExists()
+        compose.onNodeWithText("Page turning mode: 2").assertExists()
+        compose.onNodeWithContentDescription("Text size for page turning mode").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
+        compose.onNodeWithText("Page turning mode: 7").assertExists()
         waitForDocument("; reading 13pt full-color one-page false")
         waitForDocument(laidOut(400))
         assertEquals(13, ReaderSettings(context).baseFontSizePt)
@@ -602,6 +602,46 @@ class TypzViewerTest {
             Box(Modifier.width(400.dp).height(700.dp)) { TypzViewer(initialUri = uri) }
         }
         waitForDocument("; reading 12pt full-color one-page false")
+    }
+
+    /** Whether the "In use" mark in the settings is on the same line as [label]. */
+    private fun inUseBy(label: String): Boolean {
+        val mark = compose.onAllNodesWithText("In use").fetchSemanticsNodes().singleOrNull() ?: return false
+        val line = compose.onNodeWithText(label).fetchSemanticsNode()
+        return abs(mark.boundsInRoot.center.y - line.boundsInRoot.center.y) < 4f
+    }
+
+    @Test
+    fun keepsATextSizeForTurnedAndForScrolledPages() {
+        val uri = Uri.fromFile(writeInputsBook())
+        var portrait by mutableStateOf(true)
+        compose.setContent {
+            // Upright, pages turned; on its side (6 cm tall), pages scrolled.
+            val size = if (portrait) Modifier.width(400.dp).height(700.dp) else Modifier.width(700.dp).height(400.dp)
+            Box(size) { TypzViewer(initialUri = uri) }
+        }
+        // Turned at text size 2 (8pt), as phones start; scrolled at 4 (10pt), on any device.
+        waitForDocument("; reading 8pt full-color one-page false")
+        openSettings()
+        compose.onNodeWithText("Page turning mode: 2").assertExists()
+        compose.onNodeWithText("Vertical scrolling mode: 4").assertExists()
+        assertTrue(inUseBy("Page turning mode: 2"))
+        compose.onNodeWithText("Close").performClick()
+
+        compose.runOnIdle { portrait = false }
+        waitForDocument("; reading 10pt full-color one-page false")
+        openSettings()
+        assertTrue(inUseBy("Vertical scrolling mode: 4"))
+        compose.onNodeWithContentDescription("Text size for vertical scrolling mode").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        compose.onNodeWithText("Vertical scrolling mode: 6").assertExists()
+        waitForDocument("; reading 12pt full-color one-page false")
+        compose.onNodeWithText("Close").performClick()
+
+        // Back upright, at its own size still; both remembered.
+        compose.runOnIdle { portrait = true }
+        waitForDocument("; reading 8pt full-color one-page false")
+        assertEquals(8, ReaderSettings(context).baseFontSizePt)
+        assertEquals(12, ReaderSettings(context).scrolledBaseFontSizePt)
     }
 
     @Test

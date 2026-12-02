@@ -191,12 +191,14 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
     val settings = remember { ReaderSettings(context) }
     val recents = remember { RecentFiles(context) }
     var recentFiles by remember { mutableStateOf(recents.files) }
+    // The reader's options when pages are turned, and when they're scrolled.
     var readingOptions by remember { mutableStateOf(settings.readingOptions) }
+    var scrolledReadingOptions by remember { mutableStateOf(settings.scrolledReadingOptions) }
     val layout = viewSize?.let { size ->
         val metrics = context.resources.displayMetrics
         val dpi = ViewGeometry.physicalDpi(metrics.xdpi, metrics.densityDpi)
         val verticalDpi = ViewGeometry.physicalDpi(metrics.ydpi, metrics.densityDpi)
-        ViewGeometry.bookLayout(size.width, size.height, density, dpi, verticalDpi, readingOptions)
+        ViewGeometry.bookLayout(size.width, size.height, density, dpi, verticalDpi, readingOptions, scrolledReadingOptions)
     }
     var content by remember { mutableStateOf<ViewerContent>(ViewerContent.Loading) }
     var recompiling by remember { mutableStateOf(false) }
@@ -552,9 +554,15 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
     if (showSettings) {
         SettingsDialog(
             options = readingOptions,
+            scrolledOptions = scrolledReadingOptions,
+            scrolling = layout?.mode == PageMode.SCROLLED,
             onOptionsChange = {
                 readingOptions = it
                 settings.baseFontSizePt = it.baseFontSizePt
+            },
+            onScrolledOptionsChange = {
+                scrolledReadingOptions = it
+                settings.scrolledBaseFontSizePt = it.baseFontSizePt
             },
             onDismiss = { showSettings = false },
         )
@@ -565,7 +573,10 @@ fun TypzViewer(initialUri: Uri?, modifier: Modifier = Modifier) {
 @Composable
 private fun SettingsDialog(
     options: ReadingOptions,
+    scrolledOptions: ReadingOptions,
+    scrolling: Boolean,
     onOptionsChange: (ReadingOptions) -> Unit,
+    onScrolledOptionsChange: (ReadingOptions) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -574,22 +585,45 @@ private fun SettingsDialog(
         title = { Text("Settings") },
         text = {
             Column {
-                Text("Text size: ${options.textSize}")
-                Slider(
-                    value = options.textSize.toFloat(),
-                    onValueChange = {
-                        val textSize = it.roundToInt().coerceIn(ReadingOptions.MIN_TEXT_SIZE, ReadingOptions.MAX_TEXT_SIZE)
-                        if (textSize != options.textSize) {
-                            onOptionsChange(options.copy(baseFontSizePt = ReadingOptions.baseFontSizeFor(textSize)))
-                        }
-                    },
-                    valueRange = ReadingOptions.MIN_TEXT_SIZE.toFloat()..ReadingOptions.MAX_TEXT_SIZE.toFloat(),
-                    // The positions between the two ends.
-                    steps = ReadingOptions.MAX_TEXT_SIZE - ReadingOptions.MIN_TEXT_SIZE - 1,
-                    modifier = Modifier.semantics { contentDescription = "Text size" },
-                )
+                Text("Text size", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                TextSizeSetting("Page turning mode", options, inUse = !scrolling, onOptionsChange)
+                Spacer(Modifier.height(8.dp))
+                TextSizeSetting("Vertical scrolling mode", scrolledOptions, inUse = scrolling, onScrolledOptionsChange)
             }
         },
+    )
+}
+
+/**
+ * A text size for one way of showing pages, called [label], picked with a slider; [inUse] says
+ * it's the one the open book is shown at now.
+ */
+@Composable
+private fun TextSizeSetting(
+    label: String,
+    options: ReadingOptions,
+    inUse: Boolean,
+    onOptionsChange: (ReadingOptions) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$label: ${options.textSize}", modifier = Modifier.weight(1f))
+        if (inUse) {
+            Text("In use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    Slider(
+        value = options.textSize.toFloat(),
+        onValueChange = {
+            val textSize = it.roundToInt().coerceIn(ReadingOptions.MIN_TEXT_SIZE, ReadingOptions.MAX_TEXT_SIZE)
+            if (textSize != options.textSize) {
+                onOptionsChange(options.copy(baseFontSizePt = ReadingOptions.baseFontSizeFor(textSize)))
+            }
+        },
+        valueRange = ReadingOptions.MIN_TEXT_SIZE.toFloat()..ReadingOptions.MAX_TEXT_SIZE.toFloat(),
+        // The positions between the two ends.
+        steps = ReadingOptions.MAX_TEXT_SIZE - ReadingOptions.MIN_TEXT_SIZE - 1,
+        modifier = Modifier.semantics { contentDescription = "Text size for ${label.lowercase()}" },
     )
 }
 
