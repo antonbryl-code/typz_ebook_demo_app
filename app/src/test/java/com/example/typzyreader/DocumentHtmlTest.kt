@@ -33,9 +33,10 @@ class DocumentHtmlTest {
     @Test
     fun findsSectionsBelowThePagesAboveThem() {
         val document = TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 60f, "b")), "")
-        // At 0.75pt per CSS px: 40pt and 30pt make 70pt, or 93.33 CSS px, plus the gap between the pages.
+        // At 0.75pt per CSS px: 40pt and 30pt make 70pt, or 93.33 CSS px, plus the gaps above the
+        // first page and between the pages.
         val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 0.75f)
-        assertEquals(105.33f, top, 0.01f)
+        assertEquals(117.33f, top, 0.01f)
     }
 
     // Sections starting 100, 600 and 1100 CSS px down, in an 800 px view with a 64 px toolbar.
@@ -142,12 +143,14 @@ class DocumentHtmlTest {
     fun scrollsBookPagesWithGapsBetweenThem() {
         val document = TypstDocument(listOf(page(300f, 424f, "a"), page(300f, 424f, "b")), "")
         val html = DocumentHtml.build(document, mode = PageMode.SCROLLED)
-        // Black, as wide as the pages, on the gray around them.
-        assertTrue(html, html.contains(".page { margin: 0 auto; border-bottom: 12px solid #000; }\n.page:last-child { border-bottom: none; }"))
+        // Gray gaps before the first page, between the pages and after the last.
+        assertTrue(html, html.contains("body { padding-top: 12px; padding-bottom: 0px; }\n.page { margin: 0 auto 12px; }\n"))
+        assertFalse(html, html.contains("last-child"))
         assertTrue(html, html.contains("width: 400.000px"))
-        // Sections below the first page are lower by the gap above them.
+        // The first page starts below the gap above it; sections below it, lower by the next gap too.
+        assertEquals(12f, DocumentHtml.sectionTopPx(document, TypstSection("S", 0, 0f), 0.75f), 0.01f)
         val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 0.75f)
-        assertEquals(424f * 4 / 3 + 12f + 40f, top, 0.01f)
+        assertEquals(12f + 424f * 4 / 3 + 12f + 40f, top, 0.01f)
     }
 
     @Test
@@ -191,19 +194,21 @@ class DocumentHtmlTest {
 
     @Test
     fun findsThePageAtTheTopOfAScrolledBook() {
-        // Pages 400 CSS px tall at 0.75pt per px (300pt), with 12 px gaps.
+        // Pages 400 CSS px tall at 0.75pt per px (300pt), with 12 px gaps around them: page 1
+        // starts at 12 + 400 + 12 = 424.
         val document = TypstDocument(List(3) { page(300f, 300f, "p$it") }, "")
         val layout = ViewLayout(300f, 0.75f, 300f, PageMode.SCROLLED, 400, 600)
         assertEquals(0, DocumentHtml.pageAt(document, layout, 0f))
-        assertEquals(0, DocumentHtml.pageAt(document, layout, 410f))
-        assertEquals(1, DocumentHtml.pageAt(document, layout, 412f))
+        assertEquals(0, DocumentHtml.pageAt(document, layout, 422f))
+        assertEquals(1, DocumentHtml.pageAt(document, layout, 424f))
         assertEquals(2, DocumentHtml.pageAt(document, layout, 2000f))
     }
 
     @Test
     fun leavesRoomForTheBottomBar() {
         val html = DocumentHtml.build(TypstDocument(emptyList(), ""), mode = PageMode.SCROLLED, topPaddingPx = 64, bottomPaddingPx = 64)
-        assertTrue(html, html.contains("body { padding-top: 64px; padding-bottom: 64px; }"))
+        // Above the gap before the first page, and below the one after the last.
+        assertTrue(html, html.contains("body { padding-top: 76px; padding-bottom: 64px; }"))
         // No thin scrollbars.
         assertTrue(html, html.contains("scrollbar-width: none"))
     }
@@ -278,8 +283,9 @@ class DocumentHtmlTest {
     @Test
     fun leavesRoomForToolbar() {
         val empty = TypstDocument(emptyList(), "")
-        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED).contains("body { padding-top: 0px; padding-bottom: 0px; }"))
-        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED, topPaddingPx = 64).contains("body { padding-top: 64px; padding-bottom: 0px; }"))
+        // On top of the gap before the first page.
+        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED).contains("body { padding-top: 12px; padding-bottom: 0px; }"))
+        assertTrue(DocumentHtml.build(empty, mode = PageMode.SCROLLED, topPaddingPx = 64).contains("body { padding-top: 76px; padding-bottom: 0px; }"))
     }
 
     @Test

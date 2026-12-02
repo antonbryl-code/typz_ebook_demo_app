@@ -42,13 +42,16 @@ class SectionBounds(val starts: List<Float>, val end: Float) {
  * right reads from right to left: its screens run that way, and its spreads are mirrored.
  */
 object DocumentHtml {
-    /** Space between the pages of a book in [PageMode.SCROLLED], in CSS px, black. */
+    /**
+     * Space between the pages of a book in [PageMode.SCROLLED], and before the first and after the
+     * last, in CSS px; the gray around the pages shows in it.
+     */
     const val BOOK_PAGE_GAP_PX = 12
 
     /**
-     * Pages are shown on gray, which fills the view around pages narrower than it; scrolled pages
-     * have black gaps between them, as wide as they are. [topPaddingPx] keeps the top of the
-     * document clear of a toolbar laid over the view. In [PageMode.SCROLLED],
+     * Pages are shown on gray, which fills the view around pages narrower than it and the gaps
+     * around scrolled pages. [topPaddingPx] keeps the top of the document clear of a toolbar laid
+     * over the view. In [PageMode.SCROLLED],
      * [ptPerCssPx] sets the size pages appear at; the default is CSS's own 96 px per 72pt. In the
      * swiped [mode]s, pages are sized to fill their place on screen instead, and the [binding]
      * sets which way they run.
@@ -73,9 +76,8 @@ object DocumentHtml {
         ptPerCssPx: Float,
     ): String = buildString {
         appendHead("""
-              body { padding-top: ${topPaddingPx}px; padding-bottom: ${bottomPaddingPx}px; }
-              .page { margin: 0 auto; border-bottom: ${BOOK_PAGE_GAP_PX}px solid $GAP_COLOR; }
-              .page:last-child { border-bottom: none; }
+              body { padding-top: ${topPaddingPx + BOOK_PAGE_GAP_PX}px; padding-bottom: ${bottomPaddingPx}px; }
+              .page { margin: 0 auto ${BOOK_PAGE_GAP_PX}px; }
         """)
         for ((index, page) in document.pages.withIndex()) {
             // Typst sizes pages in pt; centered in the view if narrower than it.
@@ -191,11 +193,8 @@ object DocumentHtml {
         append("</div></div>")
     }
 
-    /** Around the pages: CSS's mid gray, as the specification's guidelines have it. */
+    /** Around and between the pages: CSS's mid gray, as the specification's guidelines have it. */
     private const val BACKGROUND = "#808080"
-
-    /** Between scrolled pages. */
-    private const val GAP_COLOR = "#000"
 
     /**
      * A thin light-gray line down the middle of each spread, where its two pages meet (or the one
@@ -287,13 +286,15 @@ object DocumentHtml {
     }
 
     /**
-     * How far below the first page's top [section] starts, in CSS px at no zoom, in
-     * [PageMode.SCROLLED]. Follows the page sizes that [build] asks for with the same [ptPerCssPx].
+     * How far below the top of the pages (the gap above the first one, that is) [section] starts,
+     * in CSS px at no zoom, in [PageMode.SCROLLED]. Follows the page sizes that [build] asks for
+     * with the same [ptPerCssPx].
      */
     fun sectionTopPx(document: TypstDocument, section: TypstSection, ptPerCssPx: Float): Float {
         val gap = BOOK_PAGE_GAP_PX.toFloat()
         val above = document.pages.take(section.pageIndex)
-        val pagesAbove = above.sumOf { (it.heightPt / ptPerCssPx).toDouble() }.toFloat() + above.size * gap
+        // The gap above the first page, then each page above with the gap below it.
+        val pagesAbove = gap + above.sumOf { (it.heightPt / ptPerCssPx).toDouble() }.toFloat() + above.size * gap
         if (section.pageIndex !in document.pages.indices) return pagesAbove
         return pagesAbove + section.yPt / ptPerCssPx
     }
