@@ -142,7 +142,8 @@ class DocumentHtmlTest {
     fun scrollsBookPagesWithGapsBetweenThem() {
         val document = TypstDocument(listOf(page(300f, 424f, "a"), page(300f, 424f, "b")), "")
         val html = DocumentHtml.build(document, mode = PageMode.SCROLLED)
-        assertTrue(html, html.contains(".page { margin: 0 auto 12px; }\n.page:last-child { margin-bottom: 0; }"))
+        // Black, as wide as the pages, on the gray around them.
+        assertTrue(html, html.contains(".page { margin: 0 auto; border-bottom: 12px solid #000; }\n.page:last-child { border-bottom: none; }"))
         assertTrue(html, html.contains("width: 400.000px"))
         // Sections below the first page are lower by the gap above them.
         val top = DocumentHtml.sectionTopPx(document, TypstSection("S", 1, 30f), 0.75f)
@@ -255,11 +256,11 @@ class DocumentHtmlTest {
     }
 
     @Test
-    fun showsPagesOnBlack() {
+    fun showsPagesOnGray() {
         val empty = TypstDocument(emptyList(), "")
         for (mode in PageMode.entries) {
             val html = DocumentHtml.build(empty, mode = mode)
-            assertTrue(html, html.contains("html, body { margin: 0; padding: 0; background: #000;"))
+            assertTrue(html, html.contains("html, body { margin: 0; padding: 0; background: #808080;"))
         }
     }
 

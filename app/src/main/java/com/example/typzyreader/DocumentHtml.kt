@@ -42,13 +42,13 @@ class SectionBounds(val starts: List<Float>, val end: Float) {
  * right reads from right to left: its screens run that way, and its spreads are mirrored.
  */
 object DocumentHtml {
-    /** Space between the pages of a book in [PageMode.SCROLLED], in CSS px. */
+    /** Space between the pages of a book in [PageMode.SCROLLED], in CSS px, black. */
     const val BOOK_PAGE_GAP_PX = 12
 
     /**
-     * Pages are shown on black, which fills the view around pages narrower than it and the gaps
-     * between scrolled pages. [topPaddingPx] keeps the top of the document clear of a toolbar
-     * laid over the view. In [PageMode.SCROLLED],
+     * Pages are shown on gray, which fills the view around pages narrower than it; scrolled pages
+     * have black gaps between them, as wide as they are. [topPaddingPx] keeps the top of the
+     * document clear of a toolbar laid over the view. In [PageMode.SCROLLED],
      * [ptPerCssPx] sets the size pages appear at; the default is CSS's own 96 px per 72pt. In the
      * swiped [mode]s, pages are sized to fill their place on screen instead, and the [binding]
      * sets which way they run.
@@ -74,8 +74,8 @@ object DocumentHtml {
     ): String = buildString {
         appendHead("""
               body { padding-top: ${topPaddingPx}px; padding-bottom: ${bottomPaddingPx}px; }
-              .page { margin: 0 auto ${BOOK_PAGE_GAP_PX}px; }
-              .page:last-child { margin-bottom: 0; }
+              .page { margin: 0 auto; border-bottom: ${BOOK_PAGE_GAP_PX}px solid $GAP_COLOR; }
+              .page:last-child { border-bottom: none; }
         """)
         for ((index, page) in document.pages.withIndex()) {
             // Typst sizes pages in pt; centered in the view if narrower than it.
@@ -191,8 +191,11 @@ object DocumentHtml {
         append("</div></div>")
     }
 
-    /** Around and between the pages. */
-    private const val BACKGROUND = "#000"
+    /** Around the pages: CSS's mid gray, as the specification's guidelines have it. */
+    private const val BACKGROUND = "#808080"
+
+    /** Between scrolled pages. */
+    private const val GAP_COLOR = "#000"
 
     /**
      * A thin light-gray line down the middle of each spread, where its two pages meet (or the one

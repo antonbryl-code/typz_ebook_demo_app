@@ -85,11 +85,11 @@ class ViewGeometryTest {
 
     @Test
     fun scrollsBooksOnWideButShortViews() {
-        // The same phone on its side: 820 x 400 dp, 6.3 cm tall. Pages at most 12 cm wide, and
+        // The same phone on its side: 820 x 400 dp, 6.3 cm tall. Pages at most 10 cm wide, and
         // 1/0.75 times as tall.
         val layout = ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f)
         assertEquals(PageMode.SCROLLED, layout.mode)
-        assertEquals(12 / 2.54f * 72, layout.widthPt, 0.01f)
+        assertEquals(10 / 2.54f * 72, layout.widthPt, 0.01f)
         assertEquals(layout.widthPt / 0.75f, layout.heightPt, 0.01f)
         // Narrower views give their whole width: 600 dp at 1x and 160 dpi is 9.5 cm.
         val narrow = ViewGeometry.bookLayout(600, 300, 1f, 160f, 160f)
