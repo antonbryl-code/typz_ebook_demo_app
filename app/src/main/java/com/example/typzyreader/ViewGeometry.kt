@@ -46,22 +46,22 @@ object ViewGeometry {
     const val SINGLE_PAGE_MAX_ASPECT = 0.9f
 
     /** From this view height, in centimeters, a wide view shows two-page spreads; below it, scrolled pages. */
-    const val SPREAD_MIN_HEIGHT_CM = 12.5f
+    const val SPREAD_MIN_HEIGHT_CM = 10.66f
 
     /** The widest a page may be, as a share of its height, when it's as tall as the view. */
     const val MAX_PAGE_ASPECT = 0.75f
 
     /** The widest a scrolled page may be, in centimeters. */
-    const val SCROLLED_MAX_WIDTH_CM = 10f
+    const val SCROLLED_MAX_WIDTH_CM = 8f
 
     /**
      * The layout for a book in a view [widthPx] by [heightPx] pixels, on a screen of [dpi] and
      * [verticalDpi] physical pixels per inch across and down:
      * - narrower than 0.9 times its height: one page at a time, as tall as the view and at most
      *   as wide, or 0.75 times as wide as it's tall;
-     * - otherwise, at least 12.5 cm tall: two-page spreads, each page as tall as the view and at
+     * - otherwise, at least 10.66 cm tall: two-page spreads, each page as tall as the view and at
      *   most half as wide, or 0.75 times as wide as it's tall;
-     * - otherwise: scrolled pages as wide as the view but at most 10 cm, 1/0.75 times as tall.
+     * - otherwise: scrolled pages as wide as the view but at most 8 cm, 1/0.75 times as tall.
      *
      * Pages are shown at their printed size, so the reader's [options] (the base font size above
      * all) set how large things look. Rounding to whole dp keeps sub-pixel layout jitter from

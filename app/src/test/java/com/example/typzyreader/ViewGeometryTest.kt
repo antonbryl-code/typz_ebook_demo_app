@@ -85,16 +85,16 @@ class ViewGeometryTest {
 
     @Test
     fun scrollsBooksOnWideButShortViews() {
-        // The same phone on its side: 820 x 400 dp, 6.3 cm tall. Pages at most 10 cm wide, and
+        // The same phone on its side: 820 x 400 dp, 6.3 cm tall. Pages at most 8 cm wide, and
         // 1/0.75 times as tall.
         val layout = ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f)
         assertEquals(PageMode.SCROLLED, layout.mode)
-        assertEquals(10 / 2.54f * 72, layout.widthPt, 0.01f)
+        assertEquals(8 / 2.54f * 72, layout.widthPt, 0.01f)
         assertEquals(layout.widthPt / 0.75f, layout.heightPt, 0.01f)
-        // Narrower views give their whole width: 600 dp at 1x and 160 dpi is 9.5 cm.
-        val narrow = ViewGeometry.bookLayout(600, 300, 1f, 160f, 160f)
+        // Narrower views give their whole width: 400 dp at 1x and 160 dpi is 6.35 cm.
+        val narrow = ViewGeometry.bookLayout(400, 300, 1f, 160f, 160f)
         assertEquals(PageMode.SCROLLED, narrow.mode)
-        assertEquals(600 * narrow.ptPerCssPx, narrow.widthPt, 0.01f)
+        assertEquals(400 * narrow.ptPerCssPx, narrow.widthPt, 0.01f)
     }
 
     @Test
@@ -116,9 +116,9 @@ class ViewGeometryTest {
         // Exactly 0.9: no longer one page at a time.
         assertNotEquals(PageMode.SINGLE, ViewGeometry.bookLayout(900, 1000, 1f, 160f, 160f).mode)
         assertEquals(PageMode.SINGLE, ViewGeometry.bookLayout(899, 1000, 1f, 160f, 160f).mode)
-        // 12.5 cm at 254 dpi is 1250 px: spreads from there, scrolled below.
-        assertEquals(PageMode.SPREAD, ViewGeometry.bookLayout(2000, 1250, 1f, 254f, 254f).mode)
-        assertEquals(PageMode.SCROLLED, ViewGeometry.bookLayout(2000, 1249, 1f, 254f, 254f).mode)
+        // 10.66 cm at 254 dpi is 1066 px: spreads from there, scrolled below.
+        assertEquals(PageMode.SPREAD, ViewGeometry.bookLayout(2000, 1066, 1f, 254f, 254f).mode)
+        assertEquals(PageMode.SCROLLED, ViewGeometry.bookLayout(2000, 1065, 1f, 254f, 254f).mode)
     }
 
     @Test
