@@ -12,36 +12,23 @@ class ReaderSettings(context: Context) {
         defaultBaseFontSize(context.resources.configuration.smallestScreenWidthDp)
 
     /**
-     * The size of books' body text when their pages are turned, in points (see
-     * [ReadingOptions.baseFontSizePt]): the one the reader picked, else the device's default (see
-     * [defaultBaseFontSize]).
+     * The size of books' body text, in points (see [ReadingOptions.baseFontSizePt]): the one the
+     * reader picked, else the device's default (see [defaultBaseFontSize]).
      */
     var baseFontSizePt: Int
         get() = validBaseFontSize(preferences.getInt(KEY_BASE_FONT_SIZE, defaultBaseFontSizePt))
         set(value) = preferences.edit { putInt(KEY_BASE_FONT_SIZE, validBaseFontSize(value)) }
 
     /**
-     * The size of books' body text when their pages are scrolled, in points: the one the reader
-     * picked, else that of text size 4 on any device.
-     */
-    var scrolledBaseFontSizePt: Int
-        get() = validBaseFontSize(preferences.getInt(KEY_SCROLLED_BASE_FONT_SIZE, ReadingOptions.DEFAULT_BASE_FONT_SIZE_PT))
-        set(value) = preferences.edit { putInt(KEY_SCROLLED_BASE_FONT_SIZE, validBaseFontSize(value)) }
-
-    /**
-     * What books are compiled with when their pages are turned, as far as it's the reader's
-     * choice: the base font size. The color mode and optional ornaments depend on the device, not
-     * on settings, and keep their defaults for now.
+     * What books are compiled with, as far as it's the reader's choice: the base font size. The
+     * color mode and optional ornaments depend on the device, not on settings, and keep their
+     * defaults for now.
      */
     val readingOptions: ReadingOptions get() = ReadingOptions(baseFontSizePt)
-
-    /** The same, when their pages are scrolled. */
-    val scrolledReadingOptions: ReadingOptions get() = ReadingOptions(scrolledBaseFontSizePt)
 
     companion object {
         const val FILE_NAME = "settings"
         private const val KEY_BASE_FONT_SIZE = "base_font_size_pt"
-        private const val KEY_SCROLLED_BASE_FONT_SIZE = "scrolled_base_font_size_pt"
 
         /** Below this smallest screen width, in dp, a device counts as a phone (Android's usual tablet boundary). */
         const val PHONE_MAX_SMALLEST_WIDTH_DP = 600

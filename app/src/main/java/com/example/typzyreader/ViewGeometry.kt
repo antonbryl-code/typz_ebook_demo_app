@@ -64,8 +64,7 @@ object ViewGeometry {
      * - otherwise: scrolled pages as wide as the view but at most 10 cm, 1/0.75 times as tall.
      *
      * Pages are shown at their printed size, so the reader's [options] (the base font size above
-     * all) set how large things look: [scrolledOptions] when pages are scrolled, as the reader can
-     * pick another text size for that. Rounding to whole dp keeps sub-pixel layout jitter from
+     * all) set how large things look. Rounding to whole dp keeps sub-pixel layout jitter from
      * triggering recompiles. See [ptPerCssPx] for [density].
      */
     fun bookLayout(
@@ -75,7 +74,6 @@ object ViewGeometry {
         dpi: Float,
         verticalDpi: Float,
         options: ReadingOptions = ReadingOptions(),
-        scrolledOptions: ReadingOptions = options,
     ): ViewLayout {
         val ptPerCssPx = ptPerCssPx(density, dpi)
         val widthDp = (widthPx / density).roundToInt()
@@ -93,8 +91,7 @@ object ViewGeometry {
                 Triple(pageWidthPt, pageWidthPt / MAX_PAGE_ASPECT, PageMode.SCROLLED)
             }
         }
-        val modeOptions = if (mode == PageMode.SCROLLED) scrolledOptions else options
-        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode, widthDp, heightDp, modeOptions)
+        return ViewLayout(pageWidthPt, ptPerCssPx, pageHeightPt, mode, widthDp, heightDp, options)
     }
 
     /**

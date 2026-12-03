@@ -38,17 +38,6 @@ class ViewGeometryTest {
     }
 
     @Test
-    fun takesTheScrolledOptionsForScrolledPages() {
-        val turned = ReadingOptions(baseFontSizePt = 8)
-        val scrolled = ReadingOptions(baseFontSizePt = 12)
-        // Upright, one page at a time; on its side, scrolled.
-        assertEquals(turned, ViewGeometry.bookLayout(1080, 2152, 2.625f, 428.625f, 424.6f, turned, scrolled).options)
-        assertEquals(scrolled, ViewGeometry.bookLayout(2152, 1050, 2.625f, 428.625f, 424.6f, turned, scrolled).options)
-        // Spreads turn pages too.
-        assertEquals(turned, ViewGeometry.bookLayout(2560, 1504, 2f, 274f, 274f, turned, scrolled).options)
-    }
-
-    @Test
     fun ignoresSubDpChanges() {
         // 1080 px at 2.625x is 411.43 dp and 1079 px is 411.05 dp, both 411 dp.
         fun layout(widthPx: Int) = ViewGeometry.bookLayout(widthPx, 2152, 2.625f, 428.625f, 424.6f)
