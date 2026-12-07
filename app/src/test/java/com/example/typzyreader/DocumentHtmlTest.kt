@@ -154,10 +154,12 @@ class DocumentHtmlTest {
     }
 
     @Test
-    fun showsPagesAsLazyImagesServedApart() {
+    fun showsPagesAsImagesServedApart() {
         val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 40f, "a"), page(300f, 40f, "b")), ""), mode = PageMode.SCROLLED)
-        assertTrue(html, html.contains("<img class=\"svg\" alt=\"\" loading=\"lazy\" decoding=\"async\" src=\"page/0.svg\">"))
-        assertTrue(html, html.contains("src=\"page/1.svg\""))
+        // Backgrounds, in pages whose content is left out until they're near the screen.
+        assertTrue(html, html.contains("<div class=\"svg\" style=\"background-image: url(page/0.svg)\"></div>"))
+        assertTrue(html, html.contains("url(page/1.svg)"))
+        assertTrue(html, html.contains("content-visibility: auto"))
         // The SVGs themselves stay out of the HTML, whose size the WebView limits.
         assertFalse(html, html.contains("<svg"))
         assertFalse(html, html.contains("data:"))
@@ -256,8 +258,8 @@ class DocumentHtmlTest {
     fun laysTextLayerOverEachPage() {
         val html = DocumentHtml.build(TypstDocument(listOf(page(300f, 41.5f, "a")), ""), mode = PageMode.SCROLLED)
         // After the SVG, inside the page, with the page's point unit for its lengths.
-        assertTrue(html, html.contains("--u: calc(100cqw / 300.000)\"><img class=\"svg\" alt=\"\" loading=\"lazy\""))
-        assertTrue(html, html.contains("src=\"page/0.svg\"><div class=\"t\"><div class=\"l\">a</div></div></div>"))
+        assertTrue(html, html.contains("--u: calc(100cqw / 300.000)\"><div class=\"svg\""))
+        assertTrue(html, html.contains("url(page/0.svg)\"></div><div class=\"t\"><div class=\"l\">a</div></div></div>"))
     }
 
     @Test

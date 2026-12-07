@@ -140,8 +140,10 @@ object DocumentHtml {
         append("\n")
         append(
             """
-              .page { background: white; position: relative; container-type: inline-size; }
-              .page > img.svg { display: block; width: 100%; height: 100%; }
+              /* What's in a page is left out until the page is near the screen: a long book's text
+                 layers take the WebView seconds to lay out. A page's own size doesn't depend on it. */
+              .page { background: white; position: relative; container-type: inline-size; content-visibility: auto; }
+              .page > .svg { position: absolute; inset: 0; background-size: 100% 100%; }
               /* The invisible, selectable text layer over each page (see text_layer.rs). Its
                  lengths are in --u, one Typst point at the page's current size. */
               .t {
@@ -183,11 +185,12 @@ object DocumentHtml {
         append("; --u: calc(100cqw / ")
         append(css(page.widthPt))
         append(")\">")
-        // Fetched only when it's about to be seen, so the WebView lays out a long document at once
-        // and holds few pages' images. Links are in the text layer anyway.
-        append("<img class=\"svg\" alt=\"\" loading=\"lazy\" decoding=\"async\" src=\"")
+        // A background, as those aren't fetched while the page's content is left out (see the CSS).
+        // An <img> would be, at once for every page: loading="lazy" does nothing without JavaScript.
+        // Links are in the text layer anyway.
+        append("<div class=\"svg\" style=\"background-image: url(")
         append(pagePath(index))
-        append("\">")
+        append(")\"></div>")
         append("<div class=\"t\">")
         append(page.textLayer)
         append("</div></div>")
